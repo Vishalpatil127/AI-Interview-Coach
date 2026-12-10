@@ -12,6 +12,27 @@ if (process.env.GENAI_API_KEY) {
   }
 }
 
+/**
+ * sanitizeQuestionsForClient
+ *
+ * Strips correctAnswer and expectedKeyPoints from every question before
+ * sending to the browser during an ACTIVE (not yet submitted) session.
+ * This is the single source of truth for what the client is allowed to see.
+ *
+ * Safe fields returned:  id, type, question, choices
+ * Hidden fields:         correctAnswer, expectedKeyPoints
+ */
+function sanitizeQuestionsForClient(questions = []) {
+  return questions.map(({ id, type, question, choices }) => ({
+    id,
+    type,
+    question,
+    choices: Array.isArray(choices) ? choices : [],
+    // correctAnswer  — intentionally omitted
+    // expectedKeyPoints — intentionally omitted
+  }));
+}
+
 // Helper to build a simple fallback set of MCQ questions locally
 function buildFallbackQuestions(jobTitle, experienceLevel, skills = []) {
   const role = jobTitle || 'software engineering';
@@ -109,7 +130,7 @@ function buildFallbackQuestions(jobTitle, experienceLevel, skills = []) {
       question: template.question,
       choices,
       correctAnswer: choices.findIndex((choice) => choice === template.answer),
-      expectedKeyPoints: [`Correct answer: ${template.answer}`],
+      expectedKeyPoints: [],   // never expose answer hints via key points
     };
   });
 }
@@ -216,7 +237,12 @@ export const generateInterview = async (req, res) => {
       timerSeconds: 900,
     });
 
-    return res.status(201).json({ sessionId: sessionDoc._id, questions: sessionDoc.questions, timerSeconds: sessionDoc.timerSeconds });
+    // Strip correctAnswer before sending to client — answers are computed server-side on submit
+    return res.status(201).json({
+      sessionId: sessionDoc._id,
+      questions: sanitizeQuestionsForClient(sessionDoc.questions),
+      timerSeconds: sessionDoc.timerSeconds,
+    });
   } catch (error) {
     console.error('Failed to generate interview session', error);
     return res.status(500).json({ message: 'Failed to generate interview session' });
@@ -225,10 +251,28 @@ export const generateInterview = async (req, res) => {
 
 export const getInterviewSession = async (req, res) => {
   try {
-    const { id } = req.params;
-    const session = await InterviewSession.findById(id).lean();
+    // req.interviewSession is pre-loaded and ownership-verified by sessionOwnership middleware
+    const session = req.interviewSession
+      ? req.interviewSession.toObject()
+      : await InterviewSession.findById(req.params.id).lean();
+
     if (!session) return res.status(404).json({ message: 'Interview session not found' });
-    return res.json({ session, evaluationResult: session.evaluationResult || null });
+
+    const isGraded = session.status === 'graded' || session.status === 'submitted';
+
+    // For active sessions: strip correctAnswer and expectedKeyPoints from every question.
+    // For graded sessions: return full data so the results page can render correct answers.
+    const safeQuestions = isGraded
+      ? session.questions
+      : sanitizeQuestionsForClient(session.questions);
+
+    return res.json({
+      session: {
+        ...session,
+        questions: safeQuestions,
+      },
+      evaluationResult: isGraded ? (session.evaluationResult || null) : null,
+    });
   } catch (error) {
     console.error('Failed to fetch interview session', error);
     return res.status(500).json({ message: 'Failed to fetch interview session' });
@@ -237,7 +281,6 @@ export const getInterviewSession = async (req, res) => {
 
 export const submitInterviewSession = async (req, res) => {
   try {
-    const { sessionId } = req.params;
     const userId = req.user?.id;
     const { userAnswers } = req.body || {};
 
@@ -245,11 +288,12 @@ export const submitInterviewSession = async (req, res) => {
       return res.status(400).json({ message: 'userAnswers must be an array' });
     }
 
-    const session = await InterviewSession.findById(sessionId);
-    if (!session) return res.status(404).json({ message: 'Interview session not found' });
+    // Session already loaded and ownership-verified by sessionOwnership middleware
+    const session = req.interviewSession;
 
-    if (session.userId && session.userId.toString() !== String(userId)) {
-      return res.status(403).json({ message: 'Forbidden: you do not own this session' });
+    // Prevent re-submission of an already graded session
+    if (session.status === 'graded') {
+      return res.status(409).json({ message: 'This session has already been submitted and graded' });
     }
 
     const questions = session.questions || [];
@@ -314,9 +358,11 @@ export const submitInterviewSession = async (req, res) => {
 
 export const evaluateInterviewSession = async (req, res) => {
   try {
-    const { sessionId } = req.params;
+    // Session already loaded and ownership-verified by sessionOwnership middleware
+    const session = req.interviewSession
+      ? req.interviewSession.toObject()
+      : await InterviewSession.findById(req.params.sessionId).lean();
 
-    const session = await InterviewSession.findById(sessionId).lean();
     if (!session) return res.status(404).json({ message: 'Interview session not found' });
 
     if (!process.env.GENAI_API_KEY) {
@@ -424,16 +470,16 @@ export const evaluateInterviewSession = async (req, res) => {
       return res.status(502).json({ message: 'GenAI returned unexpected response format' });
     }
 
-    // Save evaluationResult and update status
-    const sessionDoc = await InterviewSession.findById(sessionId);
+    // Save evaluationResult and update status — re-fetch mutable document
+    const sessionDoc = req.interviewSession ?? await InterviewSession.findById(req.params.sessionId);
     if (!sessionDoc) return res.status(404).json({ message: 'Interview session not found' });
     sessionDoc.evaluationResult = parsed;
     sessionDoc.status = 'graded';
     await sessionDoc.save();
 
+    // Return full session with correct answers now that grading is complete
     return res.json({
       message: 'Evaluation saved',
-      session: sessionDoc,
       evaluationResult: sessionDoc.evaluationResult || null,
     });
   } catch (error) {
@@ -581,7 +627,12 @@ export const generateAIMockInterview = async (req, res) => {
       timerSeconds: 1800,
     });
 
-    return res.status(201).json({ sessionId: sessionDoc._id, questions: sessionDoc.questions, timerSeconds: sessionDoc.timerSeconds });
+    // Strip expectedKeyPoints from active AI mock session response
+    return res.status(201).json({
+      sessionId: sessionDoc._id,
+      questions: sanitizeQuestionsForClient(sessionDoc.questions),
+      timerSeconds: sessionDoc.timerSeconds,
+    });
   } catch (error) {
     console.error('Failed to generate AI mock interview', error);
     return res.status(500).json({ message: 'Failed to generate AI mock interview' });
@@ -591,15 +642,18 @@ export const generateAIMockInterview = async (req, res) => {
 // AI Mock submit — stores open-ended text answers and evaluates via Gemini if available
 export const submitAIMockInterview = async (req, res) => {
   try {
-    const { sessionId } = req.params;
     const userId = req.user?.id;
     const { userAnswers } = req.body || {};
 
     if (!Array.isArray(userAnswers)) return res.status(400).json({ message: 'userAnswers must be an array' });
 
-    const session = await InterviewSession.findById(sessionId);
-    if (!session) return res.status(404).json({ message: 'Session not found' });
-    if (session.userId?.toString() !== String(userId)) return res.status(403).json({ message: 'Forbidden' });
+    // Session already loaded and ownership-verified by sessionOwnership middleware
+    const session = req.interviewSession;
+
+    // Prevent re-submission
+    if (session.status === 'graded') {
+      return res.status(409).json({ message: 'This session has already been submitted and graded' });
+    }
 
     // Store text answers
     session.userAnswers = userAnswers.map((a) => ({
