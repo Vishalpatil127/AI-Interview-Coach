@@ -9,7 +9,6 @@ const JWT_EXPIRES_IN = '7d';
 const RESET_TOKEN_EXPIRES_MS = 30 * 60 * 1000; // 30 minutes
 const MIN_PASSWORD_LENGTH = 8;
 
-const JWT_EXPIRES_IN = '7d';
 const googleClientId = process.env.GOOGLE_CLIENT_ID;
 const googleClient = googleClientId ? new OAuth2Client(googleClientId) : null;
 
