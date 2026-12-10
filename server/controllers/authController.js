@@ -3,6 +3,11 @@ import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import { OAuth2Client } from 'google-auth-library';
 import User from '../models/User.js';
+import { sendPasswordResetEmail } from '../services/emailService.js';
+
+const JWT_EXPIRES_IN = '7d';
+const RESET_TOKEN_EXPIRES_MS = 30 * 60 * 1000; // 30 minutes
+const MIN_PASSWORD_LENGTH = 8;
 
 const JWT_EXPIRES_IN = '7d';
 const googleClientId = process.env.GOOGLE_CLIENT_ID;
