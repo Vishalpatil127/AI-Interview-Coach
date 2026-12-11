@@ -1,102 +1,83 @@
 /**
  * validate.js
  *
- * Lightweight request validation middleware factory.
- * Uses plain JS — no external schema library needed.
+ * Zod-powered validation middleware factory.
  *
  * Usage:
- *   import { validateBody, validateParams } from '../middleware/validate.js';
+ *   import { validateBody, validateParams, validateQuery } from '../middleware/validate.js';
+ *   import { RegisterSchema } from '../validators/authSchemas.js';
  *
- *   router.post('/register',
- *     validateBody({ email: 'required|email', password: 'required|min:8' }),
- *     register
- *   );
+ *   router.post('/register', validateBody(RegisterSchema), register);
  *
- * Supported rules (pipe-separated):
- *   required          — field must be present and non-empty
- *   email             — must match basic email pattern
- *   min:<n>           — string length >= n
- *   max:<n>           — string length <= n
- *   number            — must be a number
- *   array             — must be an array
- *   in:<a>,<b>,...    — value must be one of the listed options
+ * On failure:  400 { success: false, error: 'Validation failed', details: [...] }
+ * On success:  req.body / req.params / req.query is replaced with the
+ *              Zod-parsed (stripped + coerced) value — unknown fields are removed.
  */
 
-const EMAIL_RE = /\S+@\S+\.\S+/;
+import { ZodError } from 'zod';
 
-function applyRules(value, rules, field) {
-  const errors = [];
-  const ruleList = rules.split('|').map((r) => r.trim());
-
-  for (const rule of ruleList) {
-    if (rule === 'required') {
-      if (value === undefined || value === null || value === '') {
-        errors.push(`${field} is required`);
-      }
-    } else if (rule === 'email') {
-      if (value && !EMAIL_RE.test(value)) {
-        errors.push(`${field} must be a valid email address`);
-      }
-    } else if (rule === 'number') {
-      if (value !== undefined && value !== null && value !== '' && isNaN(Number(value))) {
-        errors.push(`${field} must be a number`);
-      }
-    } else if (rule === 'array') {
-      if (value !== undefined && !Array.isArray(value)) {
-        errors.push(`${field} must be an array`);
-      }
-    } else if (rule.startsWith('min:')) {
-      const min = Number(rule.split(':')[1]);
-      if (value && String(value).length < min) {
-        errors.push(`${field} must be at least ${min} characters`);
-      }
-    } else if (rule.startsWith('max:')) {
-      const max = Number(rule.split(':')[1]);
-      if (value && String(value).length > max) {
-        errors.push(`${field} must be at most ${max} characters`);
-      }
-    } else if (rule.startsWith('in:')) {
-      const allowed = rule.split(':')[1].split(',');
-      if (value !== undefined && !allowed.includes(String(value))) {
-        errors.push(`${field} must be one of: ${allowed.join(', ')}`);
-      }
-    }
-  }
-  return errors;
+/** Format Zod issues into human-readable strings */
+function formatErrors(zodError) {
+  return zodError.issues.map((issue) => {
+    const path = issue.path.length ? issue.path.join('.') : 'value';
+    return `${path}: ${issue.message}`;
+  });
 }
 
 /**
  * validateBody(schema)
- * schema: { fieldName: 'rule1|rule2', ... }
+ * Validates and strips req.body. Unknown fields are removed (Zod strip mode).
  */
 export function validateBody(schema) {
   return (req, res, next) => {
-    const errors = [];
-    for (const [field, rules] of Object.entries(schema)) {
-      const value = req.body?.[field];
-      errors.push(...applyRules(value, rules, field));
+    const result = schema.safeParse(req.body);
+    if (!result.success) {
+      return res.status(400).json({
+        success: false,
+        error:   'Validation failed',
+        details: formatErrors(result.error),
+      });
     }
-    if (errors.length) {
-      return res.status(400).json({ success: false, error: 'Validation failed', details: errors });
-    }
+    // Replace req.body with the parsed (stripped) value
+    req.body = result.data;
     next();
   };
 }
 
 /**
  * validateParams(schema)
- * Validates URL params (req.params)
+ * Validates URL path params.
  */
 export function validateParams(schema) {
   return (req, res, next) => {
-    const errors = [];
-    for (const [field, rules] of Object.entries(schema)) {
-      const value = req.params?.[field];
-      errors.push(...applyRules(value, rules, field));
+    const result = schema.safeParse(req.params);
+    if (!result.success) {
+      return res.status(400).json({
+        success: false,
+        error:   'Validation failed',
+        details: formatErrors(result.error),
+      });
     }
-    if (errors.length) {
-      return res.status(400).json({ success: false, error: 'Validation failed', details: errors });
+    req.params = result.data;
+    next();
+  };
+}
+
+/**
+ * validateQuery(schema)
+ * Validates query string params.
+ */
+export function validateQuery(schema) {
+  return (req, res, next) => {
+    const result = schema.safeParse(req.query);
+    if (!result.success) {
+      return res.status(400).json({
+        success: false,
+        error:   'Validation failed',
+        details: formatErrors(result.error),
+      });
     }
+    req.query = result.data;
     next();
   };
 }
