@@ -9,6 +9,7 @@ import authRoutes from './routes/authRoutes.js';
 import resumeRoutes from './routes/resumeRoutes.js';
 import interviewRoutes from './routes/interviewRoutes.js';
 import reviewRoutes from './routes/reviewRoutes.js';
+import errorHandler from './middleware/errorHandler.js';
 
 dotenv.config();
 
@@ -49,6 +50,9 @@ app.use('/api/reviews', reviewRoutes);
 app.get('/', (req, res) => {
   res.json({ status: 'ok', message: 'Full-stack server is running' });
 });
+
+// ── Centralized error handler — must be last ──────────────────────────────
+app.use(errorHandler);
 
 async function startServer() {
   try {
