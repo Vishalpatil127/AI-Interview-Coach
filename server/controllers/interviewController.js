@@ -1,6 +1,7 @@
 import InterviewSession from '../models/InterviewSession.js';
 import Resume from '../models/Resume.js';
 import { generateJSON, isGeminiConfigured, GEMINI_MODEL } from '../services/geminiClient.js';
+import { evaluateAllOpenEndedAnswers } from '../services/interviewEvaluationService.js';
 
 // Log AI status at startup so it is immediately visible in server logs
 console.log(`[interviewController] Gemini configured: ${isGeminiConfigured} | model: ${GEMINI_MODEL}`);
@@ -317,89 +318,39 @@ export const submitInterviewSession = async (req, res) => {
 
 export const evaluateInterviewSession = async (req, res) => {
   try {
-    // Session already loaded and ownership-verified by sessionOwnership middleware
     const session = req.interviewSession
       ? req.interviewSession.toObject()
       : await InterviewSession.findById(req.params.sessionId).lean();
 
     if (!session) return res.status(404).json({ message: 'Interview session not found' });
 
-    if (!process.env.GENAI_API_KEY) {
-      return res.status(501).json({ message: 'GenAI API key not configured on the server' });
-    }
-
-    // Build a clear system prompt and structured input to evaluate answers
-    const systemPrompt = `You are an expert interviewer and grader. Evaluate each user answer against the question and expected key points. For each question produce a numeric score from 1 to 10, list strengths and suggested improvements, and produce an ideal answer using the STAR method. Also produce an overallScore (1-10) and an overallSummary.`;
-
-    const questionsForPrompt = (session.questions || []).map((q) => ({
-      id: q.id ?? q._id ?? null,
-      type: q.type,
-      question: q.question,
-      expectedKeyPoints: q.expectedKeyPoints || [],
-    }));
-
-    const answersForPrompt = (session.userAnswers || []).map((a) => ({
-      questionId: a.questionId ?? a.id ?? null,
-      answerText: a.answerText || a.answer || '',
-    }));
-
-    const jsonSchema = {
-      type: 'object',
-      properties: {
-        overallScore: { type: 'number' },
-        overallSummary: { type: 'string' },
-        evaluations: {
-          type: 'array',
-          items: {
-            type: 'object',
-            properties: {
-              questionId: { type: ['number', 'string'] },
-              score: { type: 'number' },
-              strengths: { type: 'array', items: { type: 'string' } },
-              improvements: { type: 'array', items: { type: 'string' } },
-              idealAnswer: { type: 'string' },
-            },
-            required: ['questionId', 'score', 'strengths', 'improvements', 'idealAnswer'],
-          },
-        },
-      },
-      required: ['overallScore', 'overallSummary', 'evaluations'],
-    };
-
     if (!isGeminiConfigured) {
-      return res.status(501).json({ message: 'Gemini API key not configured on the server' });
+      return res.status(501).json({ message: 'Gemini API key not configured on the server.' });
     }
 
-    const evalPrompt = `${systemPrompt}\n\nSession context: jobTitle=${session.jobTitle || 'unspecified'}, experienceLevel=${session.experienceLevel || 'unspecified'}.\nQuestions:\n${JSON.stringify(questionsForPrompt, null, 2)}\n\nUser Answers:\n${JSON.stringify(answersForPrompt, null, 2)}`;
-
-    let parsed;
+    // Use the structured evaluation service — not a raw prompt blob
+    let result;
     try {
-      parsed = await generateJSON({
-        prompt: evalPrompt,
-        responseSchema: jsonSchema,
-        context: 'Session evaluation',
-        validate: (data) =>
-          data && typeof data.overallScore === 'number' && Array.isArray(data.evaluations),
+      result = await evaluateAllOpenEndedAnswers({
+        questions:       session.questions   || [],
+        userAnswers:     session.userAnswers || [],
+        jobTitle:        session.jobTitle,
+        experienceLevel: session.experienceLevel,
       });
     } catch (err) {
-      console.error('[interviewController] Evaluation failed:', err.message);
+      console.error('[interviewController] evaluateInterviewSession failed:', err.message);
       return res.status(500).json({ message: 'AI evaluation failed. Please try again later.' });
     }
 
-    // Save evaluationResult and update status — re-fetch mutable document
     const sessionDoc = req.interviewSession ?? await InterviewSession.findById(req.params.sessionId);
     if (!sessionDoc) return res.status(404).json({ message: 'Interview session not found' });
-    sessionDoc.evaluationResult = parsed;
+    sessionDoc.evaluationResult = result;
     sessionDoc.status = 'graded';
     await sessionDoc.save();
 
-    // Return full session with correct answers now that grading is complete
-    return res.json({
-      message: 'Evaluation saved',
-      evaluationResult: sessionDoc.evaluationResult || null,
-    });
+    return res.json({ message: 'Evaluation saved', evaluationResult: sessionDoc.evaluationResult });
   } catch (error) {
-    console.error('Failed to evaluate interview session', error);
+    console.error('Failed to evaluate interview session:', error);
     return res.status(500).json({ message: 'Failed to evaluate interview session' });
   }
 };
@@ -563,70 +514,33 @@ export const submitAIMockInterview = async (req, res) => {
       selectedAnswer: '',
     }));
 
-    // Build evaluations locally (scores based on answer length + keyword matching)
+    // Evaluate answers using the structured evaluation service
     const questions = session.questions || [];
-    let evaluations = [];
 
     if (isGeminiConfigured) {
       try {
-        const systemPrompt = `You are an expert interviewer. Evaluate each open-ended answer. For each give a score 1-10, list strengths, improvements, and an idealAnswer using the STAR method. Return JSON with overallScore, overallSummary, and evaluations array.`;
-        const input = `${systemPrompt}\n\njobTitle: ${session.jobTitle}, level: ${session.experienceLevel}\nQuestions:\n${JSON.stringify(questions.map((q) => ({ id: q.id, question: q.question, expectedKeyPoints: q.expectedKeyPoints })))}\nAnswers:\n${JSON.stringify(session.userAnswers.map((a) => ({ questionId: a.questionId, answerText: a.answerText })))}`;
-
-        const jsonSchema = {
-          type: 'object',
-          properties: {
-            overallScore:   { type: 'number' },
-            overallSummary: { type: 'string' },
-            evaluations: {
-              type: 'array',
-              items: {
-                type: 'object',
-                properties: {
-                  questionId:   { type: ['number', 'string'] },
-                  score:        { type: 'number' },
-                  strengths:    { type: 'array', items: { type: 'string' } },
-                  improvements: { type: 'array', items: { type: 'string' } },
-                  idealAnswer:  { type: 'string' },
-                },
-                required: ['questionId', 'score', 'strengths', 'improvements', 'idealAnswer'],
-              },
-            },
-          },
-          required: ['overallScore', 'overallSummary', 'evaluations'],
-        };
-
-        const evalResult = await generateJSON({
-          prompt: input,
-          responseSchema: jsonSchema,
-          context: 'AI mock evaluation',
-          validate: (d) => d && typeof d.overallScore === 'number' && Array.isArray(d.evaluations),
+        const result = await evaluateAllOpenEndedAnswers({
+          questions,
+          userAnswers:     session.userAnswers,
+          jobTitle:        session.jobTitle,
+          experienceLevel: session.experienceLevel,
         });
-        session.evaluationResult = evalResult;
+        session.evaluationResult = result;
       } catch (aiErr) {
         console.warn(`[interviewController] AI mock evaluation failed: ${aiErr.message}`);
       }
     }
 
-    // Fallback local scoring if GenAI didn't produce a result
+    // Local fallback — always disclosed as 'fallback', never as AI evaluation
     if (!session.evaluationResult) {
-      evaluations = questions.map((q) => {
-        const ans = session.userAnswers.find((a) => String(a.questionId) === String(q.id ?? q._id)) || {};
-        const words = (ans.answerText || '').split(/\s+/).filter(Boolean).length;
-        const score = Math.min(10, Math.max(1, Math.round(words / 10)));
-        return {
-          questionId:   q.id ?? q._id,
-          score,
-          strengths:    words > 20 ? ['Provided a detailed response.'] : [],
-          improvements: words < 20 ? ['Expand your answer with specific examples using the STAR method.'] : [],
-          idealAnswer:  (q.expectedKeyPoints?.length ? `A strong answer would cover: ${q.expectedKeyPoints.join('; ')}.` : 'Use the STAR method: Situation, Task, Action, Result.'),
-        };
+      const { evaluateAllOpenEndedAnswers: evalLocal } = await import('../services/interviewEvaluationService.js');
+      const fallbackResult = await evalLocal({
+        questions,
+        userAnswers:     session.userAnswers,
+        jobTitle:        session.jobTitle,
+        experienceLevel: session.experienceLevel,
       });
-      const avg = evaluations.reduce((s, e) => s + e.score, 0) / (evaluations.length || 1);
-      session.evaluationResult = {
-        overallScore:   Number(avg.toFixed(1)),
-        overallSummary: `Your AI mock interview has been evaluated. Average score: ${avg.toFixed(1)}/10. Review the detailed feedback for each question below.`,
-        evaluations,
-      };
+      session.evaluationResult = fallbackResult;
     }
 
     session.status = 'graded';
