@@ -1,16 +1,9 @@
 import InterviewSession from '../models/InterviewSession.js';
 import Resume from '../models/Resume.js';
+import { generateJSON, isGeminiConfigured, GEMINI_MODEL } from '../services/geminiClient.js';
 
-// Hoist GenAI import so it is resolved once at module load rather than on every request
-let genaiClient = null;
-if (process.env.GENAI_API_KEY) {
-  try {
-    const genaiModule = await import('@google/genai');
-    genaiClient = genaiModule?.default || genaiModule?.GenAI || genaiModule;
-  } catch (err) {
-    console.warn('GenAI module could not be loaded:', err?.message || err);
-  }
-}
+// Log AI status at startup so it is immediately visible in server logs
+console.log(`[interviewController] Gemini configured: ${isGeminiConfigured} | model: ${GEMINI_MODEL}`);
 
 /**
  * sanitizeQuestionsForClient
@@ -168,62 +161,28 @@ export const generateInterview = async (req, res) => {
       },
     };
 
-    const systemPrompt = `You are a Senior Technical Interview Designer. Generate fifteen MCQ interview questions tailored to the target role: ${jobTitle} and the candidate's skills: ${skills.join(', ') || 'none provided'}. Difficulty: ${difficulty}. ${difficultyGuide[difficulty] || difficultyGuide.medium} For each question include an integer id (1-15), type as 'mcq', the question text, an array of exactly four answer choices, and the zero-based index of the correct answer. Also include expected key points. Keep questions concise, role-focused, and suitable for a timed professional assessment.`;
+    const systemPrompt = `You are a Senior Technical Interview Designer. Generate exactly 15 MCQ interview questions for the role: ${jobTitle}. Candidate skills: ${skills.join(', ') || 'none provided'}. Experience level: ${experienceLevel || 'unspecified'}. Difficulty: ${difficulty}. ${difficultyGuide[difficulty] || difficultyGuide.medium} For each question: id (1-15), type 'mcq', question text, exactly 4 choices array, correctAnswer (0-based index of correct choice), expectedKeyPoints array. Questions must be role-specific, concise, and suitable for a timed assessment.`;
 
     let questions = null;
 
-    if (process.env.GENAI_API_KEY) {
+    if (isGeminiConfigured) {
       try {
-        const client = genaiClient;
-        let genaiResponse = null;
-        const model = process.env.GENAI_MODEL || 'gemini-2.5-flash';
-
-        if (client && client.text && typeof client.text.generate === 'function') {
-          genaiResponse = await client.text.generate({
-            model,
-            input: `${systemPrompt}\n\nTarget experience level: ${experienceLevel || 'unspecified'}`,
-            responseMimeType: 'application/json',
-            jsonSchema,
-            apiKey: process.env.GENAI_API_KEY,
-          });
-        } else if (typeof client.generate === 'function') {
-          genaiResponse = await client.generate({
-            model,
-            input: `${systemPrompt}\n\nTarget experience level: ${experienceLevel || 'unspecified'}`,
-            responseMimeType: 'application/json',
-            jsonSchema,
-            apiKey: process.env.GENAI_API_KEY,
-          });
-        }
-
-        const possibleTextPaths = [
-          genaiResponse?.output?.[0]?.content?.[0]?.text,
-          genaiResponse?.candidates?.[0]?.output,
-          genaiResponse?.text,
-          genaiResponse?.response,
-          genaiResponse?.body,
-        ];
-
-        for (const candidate of possibleTextPaths) {
-          if (candidate && typeof candidate === 'string') {
-            try {
-              const parsed = JSON.parse(candidate);
-              if (Array.isArray(parsed) && parsed.length === 15) {
-                questions = parsed;
-                break;
-              }
-            } catch (e) {
-              // continue
-            }
-          }
-        }
+        questions = await generateJSON({
+          prompt: systemPrompt,
+          responseSchema: jsonSchema,
+          context: 'MCQ generation',
+          validate: (data) => Array.isArray(data) && data.length === 15 &&
+            data.every((q) => q.id && q.question && Array.isArray(q.choices) && q.choices.length === 4 && typeof q.correctAnswer === 'number'),
+        });
+        console.log(`[interviewController] Gemini MCQ generation succeeded for "${jobTitle}"`);
       } catch (err) {
-        console.warn('GenAI interview generation failed, falling back:', err?.message || err);
+        console.warn(`[interviewController] Gemini MCQ generation failed, using fallback: ${err.message}`);
         questions = null;
       }
     }
 
     if (!questions) {
+      console.log('[interviewController] Using fallback MCQ questions');
       questions = buildFallbackQuestions(jobTitle, experienceLevel, skills);
     }
 
@@ -407,67 +366,24 @@ export const evaluateInterviewSession = async (req, res) => {
       required: ['overallScore', 'overallSummary', 'evaluations'],
     };
 
-    let parsed = null;
-
-    try {
-      const client = genaiClient;
-      const model = process.env.GENAI_MODEL || 'gemini-2.5-flash';
-
-      let genaiResponse = null;
-      const input = `${systemPrompt}\n\nSession context: jobTitle=${session.jobTitle || 'unspecified'}, experienceLevel=${session.experienceLevel || 'unspecified'}.\nQuestions:\n${JSON.stringify(questionsForPrompt, null, 2)}\n\nUser Answers:\n${JSON.stringify(answersForPrompt, null, 2)}`;
-
-      if (client && client.text && typeof client.text.generate === 'function') {
-        genaiResponse = await client.text.generate({
-          model,
-          input,
-          responseMimeType: 'application/json',
-          jsonSchema,
-          apiKey: process.env.GENAI_API_KEY,
-        });
-      } else if (typeof client.generate === 'function') {
-        genaiResponse = await client.generate({
-          model,
-          input,
-          responseMimeType: 'application/json',
-          jsonSchema,
-          apiKey: process.env.GENAI_API_KEY,
-        });
-      }
-
-      const possibleTextPaths = [
-        genaiResponse?.output?.[0]?.content?.[0]?.text,
-        genaiResponse?.candidates?.[0]?.output,
-        genaiResponse?.text,
-        genaiResponse?.response,
-        genaiResponse?.body,
-      ];
-
-      for (const candidate of possibleTextPaths) {
-        if (candidate && typeof candidate === 'string') {
-          try {
-            const p = JSON.parse(candidate);
-            if (p && typeof p === 'object' && Array.isArray(p.evaluations)) {
-              parsed = p;
-              break;
-            }
-          } catch (e) {
-            // continue
-          }
-        } else if (candidate && typeof candidate === 'object') {
-          // some clients already return parsed JSON
-          if (Array.isArray(candidate.evaluations) || (typeof candidate.overallScore === 'number')) {
-            parsed = candidate;
-            break;
-          }
-        }
-      }
-    } catch (err) {
-      console.warn('GenAI evaluation failed:', err?.message || err);
-      return res.status(500).json({ message: 'GenAI evaluation failed', error: err?.message || String(err) });
+    if (!isGeminiConfigured) {
+      return res.status(501).json({ message: 'Gemini API key not configured on the server' });
     }
 
-    if (!parsed) {
-      return res.status(502).json({ message: 'GenAI returned unexpected response format' });
+    const evalPrompt = `${systemPrompt}\n\nSession context: jobTitle=${session.jobTitle || 'unspecified'}, experienceLevel=${session.experienceLevel || 'unspecified'}.\nQuestions:\n${JSON.stringify(questionsForPrompt, null, 2)}\n\nUser Answers:\n${JSON.stringify(answersForPrompt, null, 2)}`;
+
+    let parsed;
+    try {
+      parsed = await generateJSON({
+        prompt: evalPrompt,
+        responseSchema: jsonSchema,
+        context: 'Session evaluation',
+        validate: (data) =>
+          data && typeof data.overallScore === 'number' && Array.isArray(data.evaluations),
+      });
+    } catch (err) {
+      console.error('[interviewController] Evaluation failed:', err.message);
+      return res.status(500).json({ message: 'AI evaluation failed. Please try again later.' });
     }
 
     // Save evaluationResult and update status — re-fetch mutable document
@@ -580,42 +496,26 @@ export const generateAIMockInterview = async (req, res) => {
 
     let questions = null;
 
-    if (process.env.GENAI_API_KEY) {
+    if (isGeminiConfigured) {
       try {
-        const client = genaiClient;
-        const model  = process.env.GENAI_MODEL || 'gemini-2.5-flash';
-        let genaiResponse = null;
-
-        const prompt = `${systemPrompt}\n\nExperience level: ${experienceLevel || 'unspecified'}`;
-
-        if (client?.text?.generate) {
-          genaiResponse = await client.text.generate({ model, input: prompt, responseMimeType: 'application/json', jsonSchema, apiKey: process.env.GENAI_API_KEY });
-        } else if (typeof client?.generate === 'function') {
-          genaiResponse = await client.generate({ model, input: prompt, responseMimeType: 'application/json', jsonSchema, apiKey: process.env.GENAI_API_KEY });
-        }
-
-        const paths = [
-          genaiResponse?.output?.[0]?.content?.[0]?.text,
-          genaiResponse?.candidates?.[0]?.output,
-          genaiResponse?.text,
-          genaiResponse?.response,
-          genaiResponse?.body,
-        ];
-
-        for (const candidate of paths) {
-          if (candidate && typeof candidate === 'string') {
-            try {
-              const parsed = JSON.parse(candidate);
-              if (Array.isArray(parsed) && parsed.length > 0) { questions = parsed; break; }
-            } catch { /* continue */ }
-          }
-        }
+        questions = await generateJSON({
+          prompt: systemPrompt,
+          responseSchema: jsonSchema,
+          context: 'AI mock generation',
+          validate: (data) => Array.isArray(data) && data.length === 15 &&
+            data.every((q) => q.id && typeof q.question === 'string'),
+        });
+        console.log(`[interviewController] Gemini AI mock generation succeeded for "${jobTitle}"`);
       } catch (err) {
-        console.warn('GenAI AI mock generation failed, falling back:', err?.message || err);
+        console.warn(`[interviewController] Gemini AI mock failed, using fallback: ${err.message}`);
+        questions = null;
       }
     }
 
-    if (!questions) questions = buildFallbackOpenQuestions(jobTitle, experienceLevel, skills);
+    if (!questions) {
+      console.log('[interviewController] Using fallback open-ended questions');
+      questions = buildFallbackOpenQuestions(jobTitle, experienceLevel, skills);
+    }
 
     const sessionDoc = await InterviewSession.create({
       userId,
@@ -667,7 +567,7 @@ export const submitAIMockInterview = async (req, res) => {
     const questions = session.questions || [];
     let evaluations = [];
 
-    if (process.env.GENAI_API_KEY && genaiClient) {
+    if (isGeminiConfigured) {
       try {
         const systemPrompt = `You are an expert interviewer. Evaluate each open-ended answer. For each give a score 1-10, list strengths, improvements, and an idealAnswer using the STAR method. Return JSON with overallScore, overallSummary, and evaluations array.`;
         const input = `${systemPrompt}\n\njobTitle: ${session.jobTitle}, level: ${session.experienceLevel}\nQuestions:\n${JSON.stringify(questions.map((q) => ({ id: q.id, question: q.question, expectedKeyPoints: q.expectedKeyPoints })))}\nAnswers:\n${JSON.stringify(session.userAnswers.map((a) => ({ questionId: a.questionId, answerText: a.answerText })))}`;
@@ -695,21 +595,15 @@ export const submitAIMockInterview = async (req, res) => {
           required: ['overallScore', 'overallSummary', 'evaluations'],
         };
 
-        const model = process.env.GENAI_MODEL || 'gemini-2.5-flash';
-        let genaiResponse = null;
-        if (genaiClient?.text?.generate) {
-          genaiResponse = await genaiClient.text.generate({ model, input, responseMimeType: 'application/json', jsonSchema, apiKey: process.env.GENAI_API_KEY });
-        } else if (typeof genaiClient?.generate === 'function') {
-          genaiResponse = await genaiClient.generate({ model, input, responseMimeType: 'application/json', jsonSchema, apiKey: process.env.GENAI_API_KEY });
-        }
-
-        const paths = [genaiResponse?.output?.[0]?.content?.[0]?.text, genaiResponse?.candidates?.[0]?.output, genaiResponse?.text, genaiResponse?.response, genaiResponse?.body];
-        for (const c of paths) {
-          if (c && typeof c === 'string') { try { const p = JSON.parse(c); if (p?.evaluations) { session.evaluationResult = p; break; } } catch { /* continue */ } }
-          else if (c?.evaluations) { session.evaluationResult = c; break; }
-        }
-      } catch (err) {
-        console.warn('AI mock GenAI evaluation failed, falling back:', err?.message);
+        const evalResult = await generateJSON({
+          prompt: input,
+          responseSchema: jsonSchema,
+          context: 'AI mock evaluation',
+          validate: (d) => d && typeof d.overallScore === 'number' && Array.isArray(d.evaluations),
+        });
+        session.evaluationResult = evalResult;
+      } catch (aiErr) {
+        console.warn(`[interviewController] AI mock evaluation failed: ${aiErr.message}`);
       }
     }
 

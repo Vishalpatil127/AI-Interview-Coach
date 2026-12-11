@@ -1,25 +1,12 @@
 import pdf from 'pdf-parse';
 import Resume from '../models/Resume.js';
+import { generateJSON, isGeminiConfigured } from '../services/geminiClient.js';
 
 // Maximum characters we store / send to AI — prevents cost abuse and MongoDB bloat
 const MAX_RAW_TEXT_LENGTH = 15_000;
-
 // Minimum characters — fewer than this means the PDF had no selectable text
 const MIN_RAW_TEXT_LENGTH = 50;
-
-// Hoist GenAI import once at module load
-let genaiClient = null;
-if (process.env.GENAI_API_KEY) {
-  try {
-    const genaiModule = await import('@google/genai');
-    genaiClient = genaiModule?.default || genaiModule?.GenAI || genaiModule;
-  } catch (err) {
-    console.warn('GenAI module could not be loaded for resumeController:', err?.message);
-  }
-}
-
 /* ── Local regex fallback ─────────────────────────────────────────────────── */
-const skillPattern = /\b(JavaScript|TypeScript|React|Node\.js|Node|Python|SQL|MongoDB|AWS|Docker|Kubernetes|Java|C\+\+|C#|HTML|CSS|Git|Redux|GraphQL|REST|Next\.js|Vue|Angular)\b/gi;
 const rolePattern  = /\b(?:Senior|Lead|Manager|Engineer|Developer|Architect|Product)\b[^\n\r]*/gi;
 
 function extractResumeData(rawText) {
@@ -80,51 +67,25 @@ export const uploadResume = async (req, res) => {
   /* ── AI or local parsing ── */
   let parsedData = null;
 
-  if (process.env.GENAI_API_KEY && genaiClient) {
+  if (isGeminiConfigured) {
     try {
-      const jsonSchema = {
-        type: 'object',
-        properties: {
-          skills:          { type: 'array', items: { type: 'string' } },
-          experienceLevel: { type: 'string', enum: ['Junior', 'Mid-level', 'Senior', 'Lead'] },
-          pastRoles:       { type: 'array', items: { type: 'string' } },
-          summary:         { type: 'string' },
+      parsedData = await generateJSON({
+        prompt: `Parse this resume text and extract structured data:\n\n${truncatedText}`,
+        responseSchema: {
+          type: 'object',
+          properties: {
+            skills:          { type: 'array', items: { type: 'string' } },
+            experienceLevel: { type: 'string', enum: ['Junior', 'Mid-level', 'Senior', 'Lead'] },
+            pastRoles:       { type: 'array', items: { type: 'string' } },
+            summary:         { type: 'string' },
+          },
+          required: ['skills', 'experienceLevel', 'pastRoles', 'summary'],
         },
-        required: ['skills', 'experienceLevel', 'pastRoles', 'summary'],
-      };
-
-      let genaiResponse = null;
-      const model = process.env.GENAI_MODEL || 'gemini-2.5-flash';
-
-      if (genaiClient?.text?.generate) {
-        genaiResponse = await genaiClient.text.generate({
-          model, input: truncatedText,
-          responseMimeType: 'application/json', jsonSchema,
-          apiKey: process.env.GENAI_API_KEY,
-        });
-      } else if (typeof genaiClient?.generate === 'function') {
-        genaiResponse = await genaiClient.generate({
-          model, input: truncatedText,
-          responseMimeType: 'application/json', jsonSchema,
-          apiKey: process.env.GENAI_API_KEY,
-        });
-      }
-
-      const paths = [
-        genaiResponse?.output?.[0]?.content?.[0]?.text,
-        genaiResponse?.candidates?.[0]?.output,
-        genaiResponse?.text,
-        genaiResponse?.response,
-        genaiResponse?.body,
-      ];
-
-      for (const candidate of paths) {
-        if (candidate && typeof candidate === 'string') {
-          try { parsedData = JSON.parse(candidate); break; } catch { /* continue */ }
-        }
-      }
+        context: 'Resume parsing',
+        validate: (d) => d && Array.isArray(d.skills) && typeof d.experienceLevel === 'string',
+      });
     } catch (aiErr) {
-      console.warn('GenAI resume parsing failed, falling back to local:', aiErr?.message);
+      console.warn(`[resumeController] Gemini parsing failed, using local fallback: ${aiErr.message}`);
       parsedData = null;
     }
   }
