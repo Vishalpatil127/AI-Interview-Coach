@@ -22,7 +22,8 @@ export const login = async (req, res, next) => {
   try {
     const { email, password } = req.body;
     const result = await authService.loginUser({ email, password });
-    return ok(res, result, { message: 'Signed in successfully' });
+    // Flat response — client reads data.token and data.user directly
+    return res.status(200).json({ ...result, message: 'Signed in successfully' });
   } catch (err) {
     next(err);
   }
@@ -33,7 +34,7 @@ export const googleAuth = async (req, res, next) => {
     const { idToken } = req.body;
     if (!idToken) return badRequest(res, 'Google ID token is required');
     const result = await authService.googleSignIn(idToken);
-    return ok(res, result, { message: 'Signed in with Google' });
+    return res.status(200).json({ ...result, message: 'Signed in with Google' });
   } catch (err) {
     next(err);
   }
