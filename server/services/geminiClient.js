@@ -11,6 +11,9 @@
  */
 
 import { GoogleGenAI, ApiError } from '@google/genai';
+import { childLogger } from '../utils/logger.js';
+
+const log = childLogger('geminiClient');
 
 // Accept both names — GEMINI_API_KEY is the canonical one going forward
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY || process.env.GENAI_API_KEY || '';
@@ -36,9 +39,9 @@ export const genai = isGeminiConfigured
   : null;
 
 if (isGeminiConfigured) {
-  console.log(`[Gemini] SDK initialized — model: ${GEMINI_MODEL}`);
+  log.info({ model: GEMINI_MODEL }, 'Gemini SDK initialized');
 } else {
-  console.warn('[Gemini] GEMINI_API_KEY not set — AI features will use fallback data');
+  log.warn('GEMINI_API_KEY not set — AI features will use fallback data');
 }
 
 /**
@@ -117,7 +120,7 @@ export async function generateJSON({ prompt, responseSchema, validate, model, co
         throw new Error(`[${context}] Gemini response failed schema validation`);
       }
 
-      console.log(`[Gemini] ${context} succeeded (attempt ${attempt})`);
+      log.debug({ context, attempt }, 'Gemini call succeeded');
       return parsed;
 
     } catch (err) {
@@ -125,35 +128,28 @@ export async function generateJSON({ prompt, responseSchema, validate, model, co
 
       // ── Quota / rate limit ──────────────────────────────────────────────
       if (err instanceof ApiError && err.status === 429) {
-        console.warn(`[Gemini] ${context} quota/rate-limit hit (attempt ${attempt})`);
-        if (attempt <= MAX_RETRIES) {
-          await sleep(RETRY_DELAY_MS * attempt * 2); // exponential back-off
-          continue;
-        }
+        log.warn({ context, attempt, status: 429 }, 'Gemini quota/rate-limit hit');
+        if (attempt <= MAX_RETRIES) { await sleep(RETRY_DELAY_MS * attempt * 2); continue; }
         throw new Error(`[${context}] Gemini API quota exhausted. Please retry later.`);
       }
 
       // ── Retryable transient errors ──────────────────────────────────────
       if (err instanceof ApiError && RETRYABLE_STATUSES.has(err.status)) {
-        console.warn(`[Gemini] ${context} transient error ${err.status} (attempt ${attempt})`);
-        if (attempt <= MAX_RETRIES) {
-          await sleep(RETRY_DELAY_MS * attempt);
-          continue;
-        }
+        log.warn({ context, attempt, status: err.status }, 'Gemini transient error');
+        if (attempt <= MAX_RETRIES) { await sleep(RETRY_DELAY_MS * attempt); continue; }
       }
 
       // ── Timeout retry ───────────────────────────────────────────────────
       if (err.message?.includes('timed out') && attempt <= MAX_RETRIES) {
-        console.warn(`[Gemini] ${context} timeout (attempt ${attempt}), retrying...`);
+        log.warn({ context, attempt }, 'Gemini request timeout, retrying');
         await sleep(RETRY_DELAY_MS);
         continue;
       }
 
       // ── Non-retryable or exhausted retries ─────────────────────────────
-      // Log the error class and message — but never the API key
-      console.error(
-        `[Gemini] ${context} failed (attempt ${attempt}):`,
-        err instanceof ApiError ? `ApiError ${err.status} — ${err.message?.slice(0, 120)}` : err.message
+      log.error(
+        { context, attempt, errType: err instanceof ApiError ? 'ApiError' : 'Error', status: err.status, msg: err.message },
+        'Gemini call failed'
       );
       throw err;
     }
