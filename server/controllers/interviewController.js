@@ -2,6 +2,7 @@ import InterviewSession from '../models/InterviewSession.js';
 import Resume from '../models/Resume.js';
 import { generateJSON, isGeminiConfigured, GEMINI_MODEL } from '../services/geminiClient.js';
 import { evaluateAllOpenEndedAnswers } from '../services/interviewEvaluationService.js';
+import { analyzeInterviewPerformance, unavailablePerformanceAnalysis } from '../services/performanceAnalysisService.js';
 import { getDashboardAnalytics } from '../services/analyticsService.js';
 
 // Log AI status at startup so it is immediately visible in server logs
@@ -306,6 +307,27 @@ export const submitInterviewSession = async (req, res) => {
       }`,
       evaluations,
     };
+
+    try {
+      session.evaluationResult.performanceAnalysis = await analyzeInterviewPerformance({
+        questions,
+        userAnswers: session.userAnswers,
+        evaluations,
+        jobTitle: session.jobTitle,
+        experienceLevel: session.experienceLevel,
+        sessionType: session.sessionType,
+      });
+    } catch (analysisError) {
+      console.error('[interviewController] MCQ performance analysis failed:', analysisError.message);
+      session.evaluationResult.performanceAnalysis = unavailablePerformanceAnalysis({
+        sessionType: session.sessionType,
+        questions,
+        userAnswers: session.userAnswers,
+        evaluations,
+        reason: 'Objective scores were saved, but Gemini could not generate personalized insights.',
+      });
+    }
+
     session.status = 'graded';
 
     await session.save();
@@ -346,6 +368,14 @@ export const evaluateInterviewSession = async (req, res) => {
     const sessionDoc = req.interviewSession ?? await InterviewSession.findById(req.params.sessionId);
     if (!sessionDoc) return res.status(404).json({ message: 'Interview session not found' });
     sessionDoc.evaluationResult = result;
+    sessionDoc.evaluationResult.performanceAnalysis = await analyzeInterviewPerformance({
+      questions: session.questions || [],
+      userAnswers: session.userAnswers || [],
+      evaluations: result.evaluations || [],
+      jobTitle: session.jobTitle,
+      experienceLevel: session.experienceLevel,
+      sessionType: session.sessionType,
+    });
     sessionDoc.status = 'graded';
     await sessionDoc.save();
 
@@ -562,6 +592,26 @@ export const submitAIMockInterview = async (req, res) => {
         experienceLevel: session.experienceLevel,
       });
       session.evaluationResult = fallbackResult;
+    }
+
+    try {
+      session.evaluationResult.performanceAnalysis = await analyzeInterviewPerformance({
+        questions,
+        userAnswers: session.userAnswers,
+        evaluations: session.evaluationResult.evaluations || [],
+        jobTitle: session.jobTitle,
+        experienceLevel: session.experienceLevel,
+        sessionType: session.sessionType,
+      });
+    } catch (analysisError) {
+      console.error('[interviewController] AI mock performance analysis failed:', analysisError.message);
+      session.evaluationResult.performanceAnalysis = unavailablePerformanceAnalysis({
+        sessionType: session.sessionType,
+        questions,
+        userAnswers: session.userAnswers,
+        evaluations: session.evaluationResult.evaluations || [],
+        reason: 'Your interview was graded, but Gemini could not generate the detailed performance analysis.',
+      });
     }
 
     session.status = 'graded';

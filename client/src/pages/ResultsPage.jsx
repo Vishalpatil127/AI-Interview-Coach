@@ -3,11 +3,23 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import confetti from 'canvas-confetti';
 import { ResultsSkeleton } from '../components/Skeleton.jsx';
 
+const CATEGORY_LABELS = {
+  technicalKnowledge: 'Technical Knowledge',
+  problemSolvingAbility: 'Problem-Solving Ability',
+  communicationSkills: 'Communication Skills',
+  answerRelevance: 'Answer Relevance',
+  conceptualUnderstanding: 'Conceptual Understanding',
+};
+
 /* ── helpers ── */
 function StatusBadge({ score }) {
+  if (score == null) {
+    return <span className="rounded-full border border-slate-500/30 bg-slate-500/10 px-4 py-1.5 text-xs font-semibold uppercase tracking-widest text-slate-400">Not Scored</span>;
+  }
   const label = score >= 8 ? 'Excellent' : score >= 5 ? 'Needs Practice' : 'Action Required';
   const tone  = score >= 8 ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
               : score >= 5 ? 'bg-amber-500/20 text-amber-300 border-amber-500/30'
@@ -26,6 +38,48 @@ function fireConfetti() {
   frame();
 }
 
+function EvidenceList({ items = [], questions = [] }) {
+  if (!items.length) return null;
+  const questionNumber = (questionId) => {
+    const index = questions.findIndex((question) => String(question.id ?? question._id) === String(questionId));
+    return index < 0 ? null : index + 1;
+  };
+  return (
+    <ul className="mt-3 space-y-2">
+      {items.map((item, index) => (
+        <li key={`${item.questionId}-${index}`} className="rounded-xl border border-white/6 bg-white/[0.02] px-3 py-2 text-xs text-slate-400">
+          {item.quote
+            ? <><span className="text-slate-500">Q{questionNumber(item.questionId) || item.questionId} · </span><span className="text-slate-300">“{item.quote}”</span></>
+            : <span className="text-slate-500">Q{questionNumber(item.questionId) || item.questionId}: no answer provided</span>}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function TopicGroup({ title, topics = [], tone, questions }) {
+  const tones = {
+    strong: 'border-emerald-500/15 text-emerald-400',
+    weak: 'border-amber-500/15 text-amber-400',
+  };
+  return (
+    <div className="rounded-3xl border border-white/8 p-6" style={{ background: 'rgba(255,255,255,0.03)' }}>
+      <h3 className={`mb-4 text-sm font-semibold uppercase tracking-wider ${tones[tone]}`}>{title}</h3>
+      {topics.length ? (
+        <ul className="space-y-4">
+          {topics.map((item, index) => (
+            <li key={`${item.topic}-${index}`}>
+              <p className="font-medium text-white">{item.topic}</p>
+              <p className="mt-1 text-sm leading-relaxed text-slate-400">{item.rationale}</p>
+              <EvidenceList items={item.evidence} questions={questions} />
+            </li>
+          ))}
+        </ul>
+      ) : <p className="text-sm text-slate-500">No evidence-supported topics identified for this session.</p>}
+    </div>
+  );
+}
+
 export default function ResultsPage() {
   const { sessionId } = useParams();
   const { token }     = useAuth();
@@ -40,6 +94,9 @@ export default function ResultsPage() {
   const [openIndex, setOpenIndex] = useState(null);
   const [savingPdf, setSavingPdf] = useState(false);
   const [retaking, setRetaking]   = useState(false);
+  const [priorAverage, setPriorAverage] = useState(null);
+  const [priorSessionCount, setPriorSessionCount] = useState(0);
+  const [comparisonError, setComparisonError] = useState('');
 
   /* load session */
   useEffect(() => {
@@ -55,6 +112,25 @@ export default function ResultsPage() {
         const data = await res.json();
         if (!mounted) return;
         setSession(data.session || data);
+
+        try {
+          const historyRes = await fetch('/api/interviews/history?page=1&limit=50', {
+            headers: { Authorization: token ? `Bearer ${token}` : undefined },
+          });
+          if (!historyRes.ok) throw new Error(`History request failed (${historyRes.status})`);
+          const historyData = await historyRes.json();
+          if (!mounted) return;
+          const previousScores = (historyData.sessions || [])
+            .filter((item) => String(item._id) !== String(sessionId) && item.status === 'graded')
+            .map((item) => item.evaluationResult?.overallScore)
+            .filter((score) => typeof score === 'number' && Number.isFinite(score));
+          setPriorSessionCount(previousScores.length);
+          setPriorAverage(previousScores.length
+            ? Number((previousScores.reduce((sum, score) => sum + score, 0) / previousScores.length).toFixed(1))
+            : null);
+        } catch (historyError) {
+          if (mounted) setComparisonError(historyError.message);
+        }
       } catch (err) {
         if (mounted) { setError(err.message); toast.error('Failed to load results', err.message); }
       } finally {
@@ -68,6 +144,14 @@ export default function ResultsPage() {
   /* fire confetti once when high score loads */
   const evaluation  = session?.evaluationResult || null;
   const overallScore = evaluation && typeof evaluation.overallScore === 'number' ? evaluation.overallScore : null;
+  const performanceAnalysis = evaluation?.performanceAnalysis || null;
+  const performanceCategories = Object.entries(performanceAnalysis?.categories || {})
+    .filter(([, category]) => typeof category.score === 'number')
+    .map(([key, category]) => ({
+      key,
+      label: CATEGORY_LABELS[key] || key,
+      ...category,
+    }));
 
   useEffect(() => {
     if (overallScore !== null && overallScore >= 8 && !confettiFired.current) {
@@ -202,12 +286,13 @@ export default function ResultsPage() {
             {/* score ring */}
             <div className="flex flex-col items-center gap-2">
               <div className={`relative h-32 w-32 rounded-full flex items-center justify-center border-4 ${
-                overallScore >= 8 ? 'border-emerald-500/40 shadow-[0_0_32px_rgba(52,211,153,0.3)]'
+              overallScore === null ? 'border-slate-500/30'
+              : overallScore >= 8 ? 'border-emerald-500/40 shadow-[0_0_32px_rgba(52,211,153,0.3)]'
                 : overallScore >= 5 ? 'border-amber-500/40 shadow-[0_0_32px_rgba(251,191,36,0.3)]'
                 : 'border-red-500/40 shadow-[0_0_32px_rgba(248,113,113,0.3)]'
               }`} style={{ background: 'rgba(255,255,255,0.04)' }}>
                 <div className="text-center">
-                  <p className={`text-4xl font-bold ${overallScore >= 8 ? 'text-emerald-400' : overallScore >= 5 ? 'text-amber-400' : 'text-red-400'}`}>
+                <p className={`text-4xl font-bold ${overallScore === null ? 'text-slate-400' : overallScore >= 8 ? 'text-emerald-400' : overallScore >= 5 ? 'text-amber-400' : 'text-red-400'}`}>
                     {overallScore !== null ? overallScore.toFixed(1) : 'N/A'}
                   </p>
                   <p className="text-slate-500 text-xs mt-0.5">out of 10</p>
@@ -236,6 +321,185 @@ export default function ResultsPage() {
           </div>
         </motion.div>
 
+        {performanceAnalysis && (
+          <section className="space-y-6">
+            {performanceAnalysis.message && (
+              <div className={`rounded-2xl border px-5 py-4 text-sm ${
+                performanceAnalysis.status === 'complete'
+                  ? 'border-indigo-500/20 bg-indigo-500/8 text-indigo-200'
+                  : 'border-amber-500/20 bg-amber-500/8 text-amber-200'
+              }`}>
+                {performanceAnalysis.message}
+              </div>
+            )}
+
+            <div className="grid gap-6 xl:grid-cols-2">
+              <div className="rounded-3xl border border-white/8 p-6" style={{ background: 'rgba(255,255,255,0.03)' }}>
+                <div className="mb-5">
+                  <h2 className="text-lg font-semibold text-white">Performance by Skill</h2>
+                  <p className="mt-1 text-xs text-slate-500">Rubric scores are on a 0–10 scale; unmeasurable skills are not scored.</p>
+                </div>
+                {performanceCategories.length ? (
+                  <div className="h-[300px] sm:h-[270px]">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={performanceCategories} layout="vertical" margin={{ top: 4, right: 12, left: 0, bottom: 4 }}>
+                        <CartesianGrid strokeDasharray="2 6" stroke="rgba(255,255,255,0.05)" horizontal={false} />
+                        <XAxis type="number" domain={[0, 10]} tickCount={6} axisLine={false} tickLine={false} tick={{ fill: '#64748b', fontSize: 10 }} />
+                        <YAxis type="category" dataKey="label" width={150} axisLine={false} tickLine={false} tick={{ fill: '#94a3b8', fontSize: 11 }} />
+                        <Tooltip
+                          cursor={{ fill: 'rgba(255,255,255,0.03)' }}
+                          contentStyle={{ background: 'rgba(15,13,38,0.97)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 12 }}
+                          labelStyle={{ color: '#cbd5e1' }}
+                          itemStyle={{ color: '#a5b4fc' }}
+                          formatter={(value) => [`${value}/10`, 'Score']}
+                        />
+                        <Bar dataKey="score" fill="#818cf8" radius={[0, 7, 7, 0]} maxBarSize={24} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                ) : (
+                  <p className="rounded-2xl border border-white/6 p-5 text-sm text-slate-400">
+                    No category scores are available. Open-ended answers require a successful Gemini evaluation; this report will not invent scores.
+                  </p>
+                )}
+                <div className="mt-5 grid gap-3 sm:grid-cols-2">
+                  {Object.entries(performanceAnalysis.categories || {}).map(([key, category]) => (
+                    <div key={key} className="rounded-2xl border border-white/6 p-4">
+                      <div className="flex items-start justify-between gap-3">
+                        <p className="text-sm font-medium text-slate-200">{CATEGORY_LABELS[key] || key}</p>
+                        <span className="shrink-0 text-sm font-bold text-indigo-300">
+                          {typeof category.score === 'number' ? `${category.score}/10` : 'Not assessed'}
+                        </span>
+                      </div>
+                      <p className="mt-2 text-xs leading-relaxed text-slate-500">{category.feedback}</p>
+                      <EvidenceList items={category.evidence || []} questions={session.questions || []} />
+                    </div>
+                  ))}
+                </div>
+                {performanceAnalysis.rubric?.categories?.length > 0 && (
+                  <details className="mt-5 rounded-2xl border border-white/6 p-4">
+                    <summary className="cursor-pointer text-xs font-medium text-slate-400">View scoring rubric</summary>
+                    <div className="mt-4 space-y-3">
+                      {performanceAnalysis.rubric.categories.map((category) => (
+                        <p key={category.key} className="text-xs leading-relaxed text-slate-500">
+                          <span className="font-semibold text-slate-300">{category.label}: </span>{category.criterion}
+                        </p>
+                      ))}
+                      <ul className="grid gap-2 sm:grid-cols-2">
+                        {(performanceAnalysis.rubric.anchors || []).map((anchor) => (
+                          <li key={anchor.range} className="text-xs text-slate-500">
+                            <span className="font-semibold text-slate-300">{anchor.range}: </span>{anchor.description}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  </details>
+                )}
+              </div>
+
+              <div className="rounded-3xl border border-white/8 p-6" style={{ background: 'rgba(255,255,255,0.03)' }}>
+                <div className="mb-5">
+                  <h2 className="text-lg font-semibold text-white">Performance Comparison</h2>
+                  <p className="mt-1 text-xs text-slate-500">This session compared with your previous graded sessions.</p>
+                </div>
+                {overallScore !== null && priorAverage !== null ? (
+                  <>
+                    <div className="h-[260px]">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <BarChart
+                          data={[
+                            { label: 'This session', score: overallScore },
+                            { label: 'Previous avg', score: priorAverage },
+                          ]}
+                          margin={{ top: 16, right: 12, left: -20, bottom: 8 }}
+                        >
+                          <CartesianGrid strokeDasharray="2 6" stroke="rgba(255,255,255,0.05)" vertical={false} />
+                          <XAxis dataKey="label" axisLine={false} tickLine={false} tick={{ fill: '#94a3b8', fontSize: 11 }} />
+                          <YAxis domain={[0, 10]} tickCount={6} axisLine={false} tickLine={false} tick={{ fill: '#64748b', fontSize: 10 }} />
+                          <Tooltip
+                            cursor={{ fill: 'rgba(255,255,255,0.03)' }}
+                            contentStyle={{ background: 'rgba(15,13,38,0.97)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 12 }}
+                            formatter={(value) => [`${value}/10`, 'Score']}
+                          />
+                          <Bar dataKey="score" fill="#a78bfa" radius={[7, 7, 0, 0]} maxBarSize={76} />
+                        </BarChart>
+                      </ResponsiveContainer>
+                    </div>
+                    <p className="mt-2 text-center text-sm text-slate-400">
+                      {overallScore === priorAverage
+                        ? 'You matched your previous average.'
+                        : `${Math.abs(overallScore - priorAverage).toFixed(1)} points ${overallScore > priorAverage ? 'above' : 'below'} your previous average.`}
+                      <span className="ml-1 text-xs text-slate-600">({priorSessionCount} sessions)</span>
+                    </p>
+                  </>
+                ) : (
+                  <p className="rounded-2xl border border-white/6 p-5 text-sm text-slate-400">
+                    {comparisonError
+                      ? 'Previous-session comparison could not be loaded.'
+                      : 'Complete another interview to compare your performance over time.'}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {(performanceAnalysis.status === 'complete' || performanceAnalysis.personalizedFeedback) && (
+              <>
+                <div className="rounded-3xl border border-indigo-500/15 p-6 sm:p-8" style={{ background: 'rgba(99,102,241,0.05)' }}>
+                  <h2 className="text-lg font-semibold text-white">AI Performance Analysis</h2>
+                  <p className="mt-3 text-sm leading-relaxed text-slate-300">{performanceAnalysis.overallSummary}</p>
+                  {performanceAnalysis.personalizedFeedback && (
+                    <p className="mt-4 border-t border-white/8 pt-4 text-sm leading-relaxed text-indigo-100">
+                      {performanceAnalysis.personalizedFeedback}
+                    </p>
+                  )}
+                </div>
+
+                <div className="grid gap-6 lg:grid-cols-2">
+                  <TopicGroup title="Strong Topics" topics={performanceAnalysis.strongTopics} tone="strong" questions={session.questions || []} />
+                  <TopicGroup title="Topics to Improve" topics={performanceAnalysis.weakTopics} tone="weak" questions={session.questions || []} />
+                </div>
+
+                <div className="grid gap-6 lg:grid-cols-2">
+                  <div className="rounded-3xl border border-amber-500/15 p-6" style={{ background: 'rgba(251,191,36,0.035)' }}>
+                    <h3 className="mb-4 text-sm font-semibold uppercase tracking-wider text-amber-400">Repeated Mistakes</h3>
+                    {performanceAnalysis.repeatedMistakes?.length ? (
+                      <ul className="space-y-5">
+                        {performanceAnalysis.repeatedMistakes.map((item, index) => (
+                          <li key={`${item.mistake}-${index}`}>
+                            <p className="font-medium text-white">{item.mistake}</p>
+                            <p className="mt-1 text-sm text-slate-400">{item.rationale}</p>
+                            <EvidenceList items={item.evidence} questions={session.questions || []} />
+                          </li>
+                        ))}
+                      </ul>
+                    ) : <p className="text-sm text-slate-500">No repeated mistake was supported by multiple answers.</p>}
+                  </div>
+
+                  <div className="rounded-3xl border border-cyan-500/15 p-6" style={{ background: 'rgba(6,182,212,0.035)' }}>
+                    <h3 className="mb-4 text-sm font-semibold uppercase tracking-wider text-cyan-400">Actionable Improvements</h3>
+                    {performanceAnalysis.suggestions?.length ? (
+                      <ul className="space-y-4">
+                        {performanceAnalysis.suggestions.map((item, index) => (
+                          <li key={`${item.suggestion}-${index}`}>
+                            <p className="font-medium text-white">{item.suggestion}</p>
+                            <p className="mt-1 text-sm text-slate-400">{item.rationale}</p>
+                            <p className="mt-1 text-xs text-slate-600">
+                              Based on question{item.questionIds.length > 1 ? 's' : ''} {item.questionIds.map((id) => {
+                                const questionIndex = (session.questions || []).findIndex((question) => String(question.id ?? question._id) === String(id));
+                                return questionIndex < 0 ? id : questionIndex + 1;
+                              }).join(', ')}
+                            </p>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : <p className="text-sm text-slate-500">No AI suggestions are available for this session.</p>}
+                  </div>
+                </div>
+              </>
+            )}
+          </section>
+        )}
+
         {/* ── summary ── */}
         <motion.div ref={reportRef} initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1, duration: 0.4 }}
           className="rounded-3xl border border-white/8 p-6" style={{ background: 'rgba(255,255,255,0.03)' }}>
@@ -249,7 +513,7 @@ export default function ResultsPage() {
             const question    = (session.questions || []).find((q) => String(q.id ?? q._id) === String(item.questionId)) || {};
             const answer      = (session.userAnswers || []).find((a) => String(a.questionId ?? a.id) === String(item.questionId)) || {};
             const questionType = question.type ? question.type.replace(/-/g, ' ') : 'Unknown';
-            const scoreColor  = item.score >= 8 ? 'text-emerald-400' : item.score >= 5 ? 'text-amber-400' : 'text-red-400';
+            const scoreColor  = item.score == null ? 'text-slate-500' : item.score >= 8 ? 'text-emerald-400' : item.score >= 5 ? 'text-amber-400' : 'text-red-400';
             const isOpen      = openIndex === index;
 
             return (
