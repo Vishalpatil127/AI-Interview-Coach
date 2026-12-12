@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
+import Pagination from './Pagination.jsx';
 
 const STARS = [5, 4, 3, 2, 1];
 
@@ -32,21 +33,39 @@ export default function ReviewSection() {
   const [loading, setLoading]   = useState(false);
   const [focused, setFocused]   = useState(false);
 
+  // Pagination state
+  const [page, setPage]           = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [total, setTotal]         = useState(0);
+  const [pageLoading, setPageLoading] = useState(false);
+  const LIMIT = 10;
+
+  async function loadReviews(p = 1) {
+    setPageLoading(true);
+    try {
+      const res  = await fetch(`/api/reviews?page=${p}&limit=${LIMIT}`);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || data.message || 'Failed to load reviews');
+      setReviews(data.reviews || []);
+      setTotal(data.pagination?.total ?? 0);
+      setTotalPages(data.pagination?.totalPages ?? 1);
+    } catch (err) {
+      toast.error('Could not load reviews', err.message);
+    } finally {
+      setPageLoading(false);
+    }
+  }
+
   useEffect(() => {
     let mounted = true;
-    async function load() {
-      try {
-        const res  = await fetch('/api/reviews');
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.message || 'Failed to load reviews');
-        if (mounted) setReviews(data.reviews || []);
-      } catch (err) {
-        if (mounted) toast.error('Could not load reviews', err.message);
-      }
-    }
-    load();
+    loadReviews(page);
     return () => { mounted = false; };
-  }, []);
+  }, [page]);
+
+  const handlePageChange = (newPage) => {
+    setPage(newPage);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -59,8 +78,10 @@ export default function ReviewSection() {
         body: JSON.stringify({ rating, message }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.message || 'Failed to submit review');
-      setReviews((prev) => [data.review, ...prev]);
+      if (!res.ok) throw new Error(data.error || data.message || 'Failed to submit review');
+      // Go to page 1 to see the new review at the top
+      setPage(1);
+      await loadReviews(1);
       setMessage(''); setRating(5);
       toast.success('Review submitted! 🙏', 'Thanks for sharing your feedback.');
     } catch (err) {
@@ -107,28 +128,45 @@ export default function ReviewSection() {
 
       {/* reviews list */}
       <div className="space-y-4">
-        {reviews.length ? reviews.map((review, i) => (
-          <motion.div key={review._id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.04 }}
-            className="rounded-3xl border border-white/8 p-5" style={{ background: 'rgba(255,255,255,0.03)' }}>
-            <div className="flex items-center justify-between gap-4 mb-3">
-              <div className="flex items-center gap-3">
-                <div className="h-9 w-9 rounded-xl bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center text-white font-bold text-sm">
-                  {review.userName?.[0]?.toUpperCase() || 'U'}
+        {pageLoading ? (
+          <div className="flex items-center justify-center py-12 gap-3">
+            <div className="h-5 w-5 rounded-full border-2 border-indigo-500/30 border-t-indigo-400 animate-spin" />
+            <span className="text-slate-500 text-sm">Loading reviews...</span>
+          </div>
+        ) : reviews.length ? (
+          <>
+            {reviews.map((review, i) => (
+              <motion.div key={review._id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.04 }}
+                className="rounded-3xl border border-white/8 p-5" style={{ background: 'rgba(255,255,255,0.03)' }}>
+                <div className="flex items-center justify-between gap-4 mb-3">
+                  <div className="flex items-center gap-3">
+                    <div className="h-9 w-9 rounded-xl bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center text-white font-bold text-sm">
+                      {review.userName?.[0]?.toUpperCase() || 'U'}
+                    </div>
+                    <div>
+                      <p className="font-semibold text-white text-sm">{review.userName}</p>
+                      <p className="text-xs text-slate-500">{new Date(review.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-0.5">
+                    {Array.from({ length: 5 }).map((_, j) => (
+                      <span key={j} className={`text-sm ${j < review.rating ? 'text-amber-400' : 'text-white/15'}`}>★</span>
+                    ))}
+                  </div>
                 </div>
-                <div>
-                  <p className="font-semibold text-white text-sm">{review.userName}</p>
-                  <p className="text-xs text-slate-500">{new Date(review.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</p>
-                </div>
-              </div>
-              <div className="flex items-center gap-0.5">
-                {Array.from({ length: 5 }).map((_, j) => (
-                  <span key={j} className={`text-sm ${j < review.rating ? 'text-amber-400' : 'text-white/15'}`}>★</span>
-                ))}
-              </div>
-            </div>
-            <p className="text-sm text-slate-300 leading-relaxed">{review.message}</p>
-          </motion.div>
-        )) : (
+                <p className="text-sm text-slate-300 leading-relaxed">{review.message}</p>
+              </motion.div>
+            ))}
+            <Pagination
+              page={page}
+              totalPages={totalPages}
+              total={total}
+              limit={LIMIT}
+              onPage={handlePageChange}
+              loading={pageLoading}
+            />
+          </>
+        ) : (
           <div className="rounded-3xl border border-white/8 p-10 text-center" style={{ background: 'rgba(255,255,255,0.02)' }}>
             <p className="text-3xl mb-3">💬</p>
             <p className="text-slate-500 text-sm">No reviews yet. Be the first!</p>

@@ -24,8 +24,10 @@ export const createReview = async (req, res, next) => {
 
 export const getReviews = async (req, res, next) => {
   try {
-    const reviews = await reviewService.getReviews();
-    return ok(res, { reviews });
+    const page  = Math.max(1, parseInt(req.query.page,  10) || 1);
+    const limit = Math.min(50, Math.max(1, parseInt(req.query.limit, 10) || 10));
+    const result = await reviewService.getReviews({ page, limit });
+    return res.json({ success: true, ...result });
   } catch (err) {
     next(err);
   }

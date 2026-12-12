@@ -360,14 +360,34 @@ export const getInterviewHistory = async (req, res) => {
     const userId = req.user?.id;
     if (!userId) return res.status(401).json({ message: 'Unauthorized' });
 
-    // Project only fields needed by the client — exclude large questions/userAnswers arrays
-    const sessions = await InterviewSession.find({ userId })
-      .sort({ createdAt: -1 })
-      .limit(50)
-      .select('_id jobTitle createdAt status evaluationResult')
-      .lean();
+    const page  = Math.max(1, parseInt(req.query.page,  10) || 1);
+    const limit = Math.min(50, Math.max(1, parseInt(req.query.limit, 10) || 10));
+    const skip  = (page - 1) * limit;
 
-    return res.json({ sessions });
+    const filter = { userId };
+
+    const [sessions, total] = await Promise.all([
+      InterviewSession.find(filter)
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .select('_id jobTitle createdAt status evaluationResult difficulty sessionType')
+        .lean(),
+      InterviewSession.countDocuments(filter),
+    ]);
+
+    return res.json({
+      success: true,
+      sessions,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.ceil(total / limit),
+        hasNext:    page * limit < total,
+        hasPrev:    page > 1,
+      },
+    });
   } catch (error) {
     console.error('Failed to fetch interview history', error);
     return res.status(500).json({ message: 'Failed to fetch interview history' });

@@ -1,10 +1,3 @@
-/**
- * reviewService.js
- *
- * Business logic for community reviews.
- * Extracted from reviewController.js.
- */
-
 import Review from '../models/Review.js';
 
 export async function createReview({ userId, userName, rating, message }) {
@@ -13,17 +6,24 @@ export async function createReview({ userId, userName, rating, message }) {
     err.status = 400;
     throw err;
   }
-
-  const review = await Review.create({
-    user:     userId,
-    userName: userName || 'Anonymous',
-    rating:   Number(rating),
-    message,
-  });
-
-  return review;
+  return Review.create({ user: userId, userName: userName || 'Anonymous', rating: Number(rating), message });
 }
 
-export async function getReviews({ limit = 20 } = {}) {
-  return Review.find().sort({ createdAt: -1 }).limit(limit);
+export async function getReviews({ page = 1, limit = 10 } = {}) {
+  const skip  = (page - 1) * limit;
+  const [reviews, total] = await Promise.all([
+    Review.find().sort({ createdAt: -1 }).skip(skip).limit(limit).lean(),
+    Review.countDocuments(),
+  ]);
+  return {
+    reviews,
+    pagination: {
+      page,
+      limit,
+      total,
+      totalPages: Math.ceil(total / limit),
+      hasNext:    page * limit < total,
+      hasPrev:    page > 1,
+    },
+  };
 }

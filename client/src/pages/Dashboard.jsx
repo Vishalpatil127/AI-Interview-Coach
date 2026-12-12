@@ -4,6 +4,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import ResumeUpload from '../components/ResumeUpload.jsx';
 import StartInterviewModal from '../components/StartInterviewModal.jsx';
 import { DashboardSkeleton, HistoryTableSkeleton } from '../components/Skeleton.jsx';
+import Pagination from '../components/Pagination.jsx';
 import {
   ResponsiveContainer, LineChart, Line, Area, AreaChart,
   XAxis, YAxis, Tooltip, CartesianGrid,
@@ -104,23 +105,33 @@ function ScoreBadge({ score }) {
 
 export default function Dashboard() {
   const { user, logout, token } = useAuth();
-  const [showModal, setShowModal]         = useState(false);
-  const [history, setHistory]             = useState([]);
+  const [showModal, setShowModal]           = useState(false);
+  const [history, setHistory]               = useState([]);
   const [loadingHistory, setLoadingHistory] = useState(true);
-  const [error, setError]                 = useState('');
-  const [activeTab, setActiveTab]         = useState('overview');
+  const [error, setError]                   = useState('');
+  const [activeTab, setActiveTab]           = useState('overview');
 
+  // Pagination state for the history tab
+  const [histPage, setHistPage]       = useState(1);
+  const [histLimit]                   = useState(10);
+  const [histTotal, setHistTotal]     = useState(0);
+  const [histTotalPages, setHistTotalPages] = useState(1);
+  const [histLoading, setHistLoading] = useState(false);
+
+  // ── Load all sessions needed for overview charts (no pagination — capped at 50)
   useEffect(() => {
     let mounted = true;
     async function load() {
       setLoadingHistory(true);
       setError('');
       try {
-        const res  = await fetch('/api/interviews/history', { headers: { Authorization: token ? `Bearer ${token}` : undefined } });
+        const res  = await fetch('/api/interviews/history?page=1&limit=50', { headers: { Authorization: token ? `Bearer ${token}` : undefined } });
         if (!res.ok) throw new Error(await res.text());
         const data = await res.json();
         if (!mounted) return;
         setHistory(data.sessions || []);
+        setHistTotal(data.pagination?.total ?? 0);
+        setHistTotalPages(data.pagination?.totalPages ?? 1);
       } catch (err) {
         if (mounted) setError(err.message || 'Failed to load history');
       } finally {
@@ -130,6 +141,31 @@ export default function Dashboard() {
     load();
     return () => { mounted = false; };
   }, [token]);
+
+  // ── Load a specific page of history (for the history tab)
+  const [histPageRows, setHistPageRows] = useState([]);
+  useEffect(() => {
+    if (activeTab !== 'history') return;
+    let mounted = true;
+    async function loadPage() {
+      setHistLoading(true);
+      try {
+        const res  = await fetch(`/api/interviews/history?page=${histPage}&limit=${histLimit}`, { headers: { Authorization: token ? `Bearer ${token}` : undefined } });
+        if (!res.ok) throw new Error(await res.text());
+        const data = await res.json();
+        if (!mounted) return;
+        setHistPageRows(data.sessions || []);
+        setHistTotal(data.pagination?.total ?? 0);
+        setHistTotalPages(data.pagination?.totalPages ?? 1);
+      } catch (err) {
+        if (mounted) console.error('History page load failed', err.message);
+      } finally {
+        if (mounted) setHistLoading(false);
+      }
+    }
+    loadPage();
+    return () => { mounted = false; };
+  }, [token, activeTab, histPage, histLimit]);
 
   const completedSessions = useMemo(() => history.filter((s) => s.status !== 'pending'), [history]);
 
@@ -527,7 +563,7 @@ export default function Dashboard() {
                 <div className="flex items-center justify-between px-6 py-5 border-b border-white/6">
                   <div>
                     <h2 className="text-lg font-semibold text-white">Interview History</h2>
-                    <p className="text-xs text-slate-500 mt-0.5">{history.length} total sessions</p>
+                    <p className="text-xs text-slate-500 mt-0.5">{histTotal} total sessions</p>
                   </div>
                   <motion.button whileTap={{ scale: 0.97 }} onClick={() => setShowModal(true)}
                     className="btn-primary rounded-xl px-4 py-2 text-xs font-semibold text-white">
@@ -535,44 +571,56 @@ export default function Dashboard() {
                   </motion.button>
                 </div>
 
-                {loadingHistory ? (
+                {histLoading ? (
                   <HistoryTableSkeleton />
-                ) : tableRows.length ? (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-sm">
-                      <thead>
-                        <tr className="border-b border-white/6 text-xs uppercase tracking-widest text-slate-500">
-                          <th className="px-6 py-4 text-left font-medium">Date</th>
-                          <th className="px-6 py-4 text-left font-medium">Role</th>
-                          <th className="px-6 py-4 text-left font-medium">Score</th>
-                          <th className="px-6 py-4 text-left font-medium">Status</th>
-                          <th className="px-6 py-4 text-left font-medium">Action</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {tableRows.map((session, i) => (
-                          <motion.tr
-                            key={session._id}
-                            initial={{ opacity: 0, x: -10 }}
-                            animate={{ opacity: 1, x: 0 }}
-                            transition={{ delay: i * 0.04 }}
-                            className="border-b border-white/4 hover:bg-white/3 transition-colors group"
-                          >
-                            <td className="px-6 py-4 text-slate-400 text-xs">{new Date(session.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</td>
-                            <td className="px-6 py-4 font-medium text-white capitalize">{session.jobTitle}</td>
-                            <td className="px-6 py-4"><ScoreBadge score={session.evaluationResult?.overallScore} /></td>
-                            <td className="px-6 py-4"><StatusBadge status={session.status} /></td>
-                            <td className="px-6 py-4">
-                              <a href={`/results/${session._id}`}
-                                className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-500/30 bg-indigo-500/10 px-3 py-1.5 text-xs font-medium text-indigo-400 hover:bg-indigo-500/20 hover:text-indigo-300 transition-all">
-                                View Results →
-                              </a>
-                            </td>
-                          </motion.tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                ) : histPageRows.length ? (
+                  <>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-sm">
+                        <thead>
+                          <tr className="border-b border-white/6 text-xs uppercase tracking-widest text-slate-500">
+                            <th className="px-6 py-4 text-left font-medium">Date</th>
+                            <th className="px-6 py-4 text-left font-medium">Role</th>
+                            <th className="px-6 py-4 text-left font-medium">Score</th>
+                            <th className="px-6 py-4 text-left font-medium">Status</th>
+                            <th className="px-6 py-4 text-left font-medium">Action</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {histPageRows.map((session, i) => (
+                            <motion.tr
+                              key={session._id}
+                              initial={{ opacity: 0, x: -10 }}
+                              animate={{ opacity: 1, x: 0 }}
+                              transition={{ delay: i * 0.03 }}
+                              className="border-b border-white/4 hover:bg-white/3 transition-colors group"
+                            >
+                              <td className="px-6 py-4 text-slate-400 text-xs">{new Date(session.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</td>
+                              <td className="px-6 py-4 font-medium text-white capitalize">{session.jobTitle}</td>
+                              <td className="px-6 py-4"><ScoreBadge score={session.evaluationResult?.overallScore} /></td>
+                              <td className="px-6 py-4"><StatusBadge status={session.status} /></td>
+                              <td className="px-6 py-4">
+                                <a href={`/results/${session._id}`}
+                                  className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-500/30 bg-indigo-500/10 px-3 py-1.5 text-xs font-medium text-indigo-400 hover:bg-indigo-500/20 hover:text-indigo-300 transition-all">
+                                  View Results →
+                                </a>
+                              </td>
+                            </motion.tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    <div className="px-6 pb-5">
+                      <Pagination
+                        page={histPage}
+                        totalPages={histTotalPages}
+                        total={histTotal}
+                        limit={histLimit}
+                        onPage={setHistPage}
+                        loading={histLoading}
+                      />
+                    </div>
+                  </>
                 ) : (
                   <div className="flex flex-col items-center justify-center py-20 gap-4">
                     <span className="text-5xl">🎯</span>
