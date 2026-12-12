@@ -16,10 +16,12 @@ import {
   evaluateInterviewSession,
   getInterviewHistory,
   submitAIMockInterview,
+  getAnalytics,
 } from '../controllers/interviewController.js';
 
 const router = express.Router();
 
+router.get('/analytics',          authMiddleware,                                        getAnalytics);
 router.post('/generate',          authMiddleware, validateBody(GenerateInterviewSchema), generateInterview);
 router.post('/generate-ai-mock',  authMiddleware, validateBody(GenerateAIMockSchema),    generateAIMockInterview);
 router.get('/history',            authMiddleware, validateQuery(PaginationSchema),       getInterviewHistory);

@@ -2,6 +2,7 @@ import InterviewSession from '../models/InterviewSession.js';
 import Resume from '../models/Resume.js';
 import { generateJSON, isGeminiConfigured, GEMINI_MODEL } from '../services/geminiClient.js';
 import { evaluateAllOpenEndedAnswers } from '../services/interviewEvaluationService.js';
+import { getDashboardAnalytics } from '../services/analyticsService.js';
 
 // Log AI status at startup so it is immediately visible in server logs
 console.log(`[interviewController] Gemini configured: ${isGeminiConfigured} | model: ${GEMINI_MODEL}`);
@@ -570,5 +571,16 @@ export const submitAIMockInterview = async (req, res) => {
   } catch (error) {
     console.error('Failed to submit AI mock interview', error);
     return res.status(500).json({ message: 'Failed to submit AI mock interview' });
+  }
+};
+
+export const getAnalytics = async (req, res, next) => {
+  try {
+    const userId = req.user?.id;
+    if (!userId) return res.status(401).json({ success: false, error: 'Unauthorized' });
+    const analytics = await getDashboardAnalytics(userId);
+    return res.json({ success: true, analytics });
+  } catch (err) {
+    next(err);
   }
 };

@@ -106,32 +106,42 @@ function ScoreBadge({ score }) {
 export default function Dashboard() {
   const { user, logout, token } = useAuth();
   const [showModal, setShowModal]           = useState(false);
-  const [history, setHistory]               = useState([]);
+  const [analytics, setAnalytics]           = useState(null);   // server-computed metrics
+  const [history, setHistory]               = useState([]);      // used for charts only
   const [loadingHistory, setLoadingHistory] = useState(true);
   const [error, setError]                   = useState('');
   const [activeTab, setActiveTab]           = useState('overview');
 
   // Pagination state for the history tab
-  const [histPage, setHistPage]       = useState(1);
-  const [histLimit]                   = useState(10);
-  const [histTotal, setHistTotal]     = useState(0);
+  const [histPage, setHistPage]             = useState(1);
+  const [histLimit]                         = useState(10);
+  const [histTotal, setHistTotal]           = useState(0);
   const [histTotalPages, setHistTotalPages] = useState(1);
-  const [histLoading, setHistLoading] = useState(false);
+  const [histLoading, setHistLoading]       = useState(false);
+  const [histPageRows, setHistPageRows]     = useState([]);
 
-  // ── Load all sessions needed for overview charts (no pagination — capped at 50)
+  // ── Load analytics + slim session list for charts in one shot ──
   useEffect(() => {
     let mounted = true;
     async function load() {
       setLoadingHistory(true);
       setError('');
       try {
-        const res  = await fetch('/api/interviews/history?page=1&limit=50', { headers: { Authorization: token ? `Bearer ${token}` : undefined } });
-        if (!res.ok) throw new Error(await res.text());
-        const data = await res.json();
+        const headers = { Authorization: token ? `Bearer ${token}` : undefined };
+        const [analyticsRes, historyRes] = await Promise.all([
+          fetch('/api/interviews/analytics', { headers }),
+          fetch('/api/interviews/history?page=1&limit=50', { headers }),
+        ]);
+        if (!analyticsRes.ok || !historyRes.ok) throw new Error('Failed to load dashboard data');
+        const [analyticsData, historyData] = await Promise.all([
+          analyticsRes.json(),
+          historyRes.json(),
+        ]);
         if (!mounted) return;
-        setHistory(data.sessions || []);
-        setHistTotal(data.pagination?.total ?? 0);
-        setHistTotalPages(data.pagination?.totalPages ?? 1);
+        setAnalytics(analyticsData.analytics || null);
+        setHistory(historyData.sessions || []);
+        setHistTotal(historyData.pagination?.total ?? 0);
+        setHistTotalPages(historyData.pagination?.totalPages ?? 1);
       } catch (err) {
         if (mounted) setError(err.message || 'Failed to load history');
       } finally {
@@ -143,7 +153,6 @@ export default function Dashboard() {
   }, [token]);
 
   // ── Load a specific page of history (for the history tab)
-  const [histPageRows, setHistPageRows] = useState([]);
   useEffect(() => {
     if (activeTab !== 'history') return;
     let mounted = true;
@@ -167,51 +176,31 @@ export default function Dashboard() {
     return () => { mounted = false; };
   }, [token, activeTab, histPage, histLimit]);
 
-  const completedSessions = useMemo(() => history.filter((s) => s.status !== 'pending'), [history]);
+  // ── Use server-computed metrics where available, fall back to client-side ──
+  const totalSessions     = analytics?.totalSessions     ?? history.length;
+  const completedSessions = analytics?.completedSessions ?? history.filter((s) => s.status !== 'pending').length;
+  const avgScore          = analytics?.avgScore != null  ? analytics.avgScore.toFixed(1) : 'N/A';
+  const bestScore         = analytics?.bestScore         ?? null;
+  const streak            = analytics?.streak            ?? 0;
 
-  // ── Streak: count consecutive days with at least one session up to today ──
-  const streak = useMemo(() => {
-    if (!history.length) return 0;
-    const days = new Set(
-      history.map((s) => new Date(s.createdAt).toLocaleDateString('en-CA')) // YYYY-MM-DD
-    );
-    let count = 0;
-    const d = new Date();
-    while (true) {
-      const key = d.toLocaleDateString('en-CA');
-      if (!days.has(key)) break;
-      count++;
-      d.setDate(d.getDate() - 1);
-    }
-    return count;
-  }, [history]);
+  // scoreOverTime from server (pre-computed) — fall back to client-side for first render
+  const scoreValues = useMemo(() => {
+    if (analytics?.scoreOverTime?.length) return analytics.scoreOverTime;
+    return history
+      .filter((s) => s.status !== 'pending' && s.evaluationResult?.overallScore != null)
+      .map((s) => ({
+        date:     new Date(s.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }),
+        score:    s.evaluationResult.overallScore,
+        jobTitle: s.jobTitle || 'Interview',
+      }));
+  }, [analytics, history]);
 
-  const scoreValues = useMemo(() =>
-    completedSessions.map((s) => ({
-      date:  new Date(s.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }),
-      score: s.evaluationResult?.overallScore ?? 0,
-      label: s.jobTitle || 'Interview',
-    })),
-    [completedSessions]
-  );
-
-  const avgScore = useMemo(() => {
-    const scores = completedSessions.map((s) => s.evaluationResult?.overallScore).filter((s) => typeof s === 'number');
-    if (!scores.length) return 'N/A';
-    return (scores.reduce((a, b) => a + b, 0) / scores.length).toFixed(1);
-  }, [completedSessions]);
-
-  const trend = useMemo(() => {
-    if (scoreValues.length < 2) return null;
-    return scoreValues[scoreValues.length - 1].score >= scoreValues[0].score ? 'up' : 'down';
-  }, [scoreValues]);
-
-  const bestScore = useMemo(() => {
-    const scores = completedSessions.map((s) => s.evaluationResult?.overallScore).filter((s) => typeof s === 'number');
-    return scores.length ? Math.max(...scores) : null;
-  }, [completedSessions]);
-
+  // categoryStats from server (pre-computed) — fall back to client-side
   const questionTypeData = useMemo(() => {
+    if (analytics?.categoryStats?.length) {
+      return analytics.categoryStats.map((c) => ({ type: c.type, value: c.avgScore }));
+    }
+    // client-side fallback
     const buckets = {};
     history.forEach((s) => {
       const questionMap = {};
@@ -225,16 +214,21 @@ export default function Dashboard() {
       });
     });
     return Object.entries(buckets).map(([type, d]) => ({ type, value: d.count ? Number((d.total / d.count).toFixed(1)) : 0 }));
-  }, [history]);
+  }, [analytics, history]);
+
+  const trend = useMemo(() => {
+    if (scoreValues.length < 2) return null;
+    return scoreValues[scoreValues.length - 1].score >= scoreValues[0].score ? 'up' : 'down';
+  }, [scoreValues]);
 
   const tableRows = history.slice(0, 8);
 
   const metrics = [
-    { label: 'Total Sessions',   value: history.length,                                            icon: '🎯', gradient: 'bg-indigo-500' },
-    { label: 'Completed',        value: completedSessions.length,                                   icon: '✅', gradient: 'bg-emerald-500' },
-    { label: 'Avg Score',        value: avgScore,                                                   icon: '📊', gradient: 'bg-amber-500' },
-    { label: 'Best Score',       value: bestScore != null ? `${bestScore}/10` : 'N/A',             icon: '🏆', gradient: 'bg-purple-500' },
-    { label: 'Day Streak',       value: streak > 0 ? `${streak} 🔥` : '0',                        icon: '🔥', gradient: 'bg-orange-500' },
+    { label: 'Total Sessions',  value: totalSessions,                                   icon: '🎯', gradient: 'bg-indigo-500' },
+    { label: 'Completed',       value: completedSessions,                                icon: '✅', gradient: 'bg-emerald-500' },
+    { label: 'Avg Score',       value: avgScore,                                         icon: '📊', gradient: 'bg-amber-500' },
+    { label: 'Best Score',      value: bestScore != null ? `${bestScore}/10` : 'N/A',  icon: '🏆', gradient: 'bg-purple-500' },
+    { label: 'Day Streak',      value: streak > 0 ? `${streak} 🔥` : '0',             icon: '🔥', gradient: 'bg-orange-500' },
   ];
 
   if (loadingHistory) return <DashboardSkeleton />;
@@ -316,7 +310,7 @@ export default function Dashboard() {
               </h1>
               <p className="mt-2 text-slate-400 max-w-lg text-sm">
                 {completedSessions.length > 0
-                  ? `You've completed ${completedSessions.length} interview${completedSessions.length > 1 ? 's' : ''}. ${trend === 'up' ? '📈 Your scores are trending up!' : trend === 'down' ? 'Keep practising to improve.' : ''}`
+                  ? `You've completed ${completedSessions} interview${completedSessions > 1 ? 's' : ''}. ${trend === 'up' ? '📈 Your scores are trending up!' : trend === 'down' ? 'Keep practising to improve.' : ''}`
                   : 'Start your first mock interview to track your progress.'}
               </p>
               {streak > 0 && (
@@ -537,12 +531,12 @@ export default function Dashboard() {
               </div>
 
               {/* Quick stats */}
-              {completedSessions.length > 0 && (
+              {completedSessions > 0 && (
                 <motion.div variants={cardVariants} className="grid grid-cols-2 sm:grid-cols-4 gap-4">
                   {[
                     { label: 'Best session',  value: bestScore != null ? `${bestScore}/10` : '—', icon: '🏆' },
                     { label: 'Avg score',     value: avgScore !== 'N/A' ? `${avgScore}/10` : '—', icon: '📈' },
-                    { label: 'Sessions done', value: completedSessions.length, icon: '✅' },
+                    { label: 'Sessions done', value: completedSessions, icon: '✅' },
                     { label: 'Day streak',    value: streak > 0 ? `${streak} 🔥` : '—', icon: '🔥' },
                   ].map((s) => (
                     <div key={s.label} className="rounded-2xl border border-white/8 p-4 text-center" style={{ background: 'rgba(255,255,255,0.03)' }}>
