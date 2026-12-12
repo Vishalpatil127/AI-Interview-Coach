@@ -11,6 +11,14 @@ import {
   BarChart, Bar, Cell, ReferenceLine,
 } from 'recharts';
 
+const PERFORMANCE_CATEGORY_LABELS = {
+  technicalKnowledge: 'Technical Knowledge',
+  problemSolvingAbility: 'Problem-Solving',
+  communicationSkills: 'Communication',
+  answerRelevance: 'Answer Relevance',
+  conceptualUnderstanding: 'Conceptual Understanding',
+};
+
 /* ── Animation variants ── */
 const pageVariants = {
   hidden: { opacity: 0 },
@@ -216,6 +224,36 @@ export default function Dashboard() {
     return Object.entries(buckets).map(([type, d]) => ({ type, value: d.count ? Number((d.total / d.count).toFixed(1)) : 0 }));
   }, [analytics, history]);
 
+  const performanceCategoryData = useMemo(() => {
+    const buckets = {};
+    history.forEach((session) => {
+      const categories = session.evaluationResult?.performanceAnalysis?.categories || {};
+      Object.entries(categories).forEach(([key, category]) => {
+        if (typeof category.score !== 'number' || !Number.isFinite(category.score)) return;
+        if (!buckets[key]) buckets[key] = { total: 0, count: 0 };
+        buckets[key].total += category.score;
+        buckets[key].count += 1;
+      });
+    });
+    return Object.entries(PERFORMANCE_CATEGORY_LABELS)
+      .filter(([key]) => buckets[key])
+      .map(([key, label]) => ({
+        key,
+        type: label,
+        value: Number((buckets[key].total / buckets[key].count).toFixed(1)),
+        count: buckets[key].count,
+      }));
+  }, [history]);
+
+  const latestPerformanceAnalysis = useMemo(() => {
+    const latestSession = history.find((session) =>
+      session.evaluationResult?.performanceAnalysis?.status === 'complete'
+    ) || history.find((session) => session.evaluationResult?.performanceAnalysis);
+    return latestSession
+      ? { analysis: latestSession.evaluationResult.performanceAnalysis, session: latestSession }
+      : null;
+  }, [history]);
+
   const trend = useMemo(() => {
     if (scoreValues.length < 2) return null;
     return scoreValues[scoreValues.length - 1].score >= scoreValues[0].score ? 'up' : 'down';
@@ -309,7 +347,7 @@ export default function Dashboard() {
                 Welcome back{user?.name ? `, ${user.name.split(' ')[0]}` : ''} 👋
               </h1>
               <p className="mt-2 text-slate-400 max-w-lg text-sm">
-                {completedSessions.length > 0
+                {completedSessions > 0
                   ? `You've completed ${completedSessions} interview${completedSessions > 1 ? 's' : ''}. ${trend === 'up' ? '📈 Your scores are trending up!' : trend === 'down' ? 'Keep practising to improve.' : ''}`
                   : 'Start your first mock interview to track your progress.'}
               </p>
@@ -526,6 +564,90 @@ export default function Dashboard() {
                         );
                       })}
                     </div>
+                  )}
+                </motion.div>
+              </div>
+
+              {/* AI performance analysis */}
+              <div className="grid gap-6 xl:grid-cols-2">
+                <motion.div variants={cardVariants} className="rounded-3xl border border-white/8 p-6 relative overflow-hidden"
+                  style={{ background: 'rgba(255,255,255,0.03)' }}>
+                  <div className="mb-5">
+                    <h2 className="text-base font-semibold text-white">Rubric Performance by Skill</h2>
+                    <p className="mt-1 text-xs text-slate-500">Average rubric scores from your 50 most recent sessions</p>
+                  </div>
+                  <div className="h-[300px]">
+                    {performanceCategoryData.length ? (
+                      <ResponsiveContainer width="100%" height="100%">
+                        <BarChart data={performanceCategoryData} layout="vertical" margin={{ top: 4, right: 12, left: 0, bottom: 4 }}>
+                          <CartesianGrid strokeDasharray="2 6" stroke="rgba(255,255,255,0.04)" horizontal={false} />
+                          <XAxis type="number" domain={[0, 10]} tickCount={6} axisLine={false} tickLine={false}
+                            tick={{ fill: '#475569', fontSize: 10 }} />
+                          <YAxis type="category" dataKey="type" width={132} axisLine={false} tickLine={false}
+                            tick={{ fill: '#64748b', fontSize: 10 }} />
+                          <Tooltip content={<BarTooltip />} cursor={{ fill: 'rgba(255,255,255,0.03)' }} />
+                          <Bar dataKey="value" fill="#818cf8" radius={[0, 6, 6, 0]} maxBarSize={24} />
+                        </BarChart>
+                      </ResponsiveContainer>
+                    ) : (
+                      <div className="flex h-full flex-col items-center justify-center gap-3">
+                        <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-indigo-500/20 bg-indigo-500/10 text-2xl">🧭</div>
+                        <p className="text-center text-sm text-slate-500">Complete an interview to see rubric-based skill scores.</p>
+                      </div>
+                    )}
+                  </div>
+                </motion.div>
+
+                <motion.div variants={cardVariants} className="rounded-3xl border border-white/8 p-6"
+                  style={{ background: 'rgba(255,255,255,0.03)' }}>
+                  <div className="mb-5 flex items-start justify-between gap-4">
+                    <div>
+                      <h2 className="text-base font-semibold text-white">Latest AI Insights</h2>
+                      <p className="mt-1 text-xs text-slate-500">
+                        {latestPerformanceAnalysis
+                          ? `${latestPerformanceAnalysis.session.jobTitle} · ${new Date(latestPerformanceAnalysis.session.createdAt).toLocaleDateString()}`
+                          : 'Evidence-backed topics from your latest analyzed interview'}
+                      </p>
+                    </div>
+                    {latestPerformanceAnalysis && (
+                      <a href={`/results/${latestPerformanceAnalysis.session._id}`}
+                        className="shrink-0 rounded-xl border border-indigo-500/25 bg-indigo-500/10 px-3 py-2 text-xs font-medium text-indigo-300 hover:bg-indigo-500/20">
+                        View report
+                      </a>
+                    )}
+                  </div>
+                  {latestPerformanceAnalysis?.analysis.status === 'complete' ? (
+                    <div className="space-y-5">
+                      <p className="text-sm leading-relaxed text-slate-300">{latestPerformanceAnalysis.analysis.personalizedFeedback || latestPerformanceAnalysis.analysis.overallSummary}</p>
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        {[
+                          { title: 'Strong topics', items: latestPerformanceAnalysis.analysis.strongTopics, tone: 'text-emerald-400' },
+                          { title: 'Focus next', items: latestPerformanceAnalysis.analysis.weakTopics, tone: 'text-amber-400' },
+                        ].map((group) => (
+                          <div key={group.title} className="rounded-2xl border border-white/6 p-4">
+                            <p className={`mb-3 text-xs font-semibold uppercase tracking-wider ${group.tone}`}>{group.title}</p>
+                            {group.items?.length ? (
+                              <ul className="space-y-2">
+                                {group.items.slice(0, 3).map((item, index) => (
+                                  <li key={`${item.topic}-${index}`} className="text-sm text-slate-300">
+                                    <span className="font-medium text-white">{item.topic}</span>
+                                    <span className="mt-1 block text-xs leading-relaxed text-slate-500">{item.rationale}</span>
+                                  </li>
+                                ))}
+                              </ul>
+                            ) : <p className="text-xs text-slate-500">No topic evidence available.</p>}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ) : latestPerformanceAnalysis ? (
+                    <p className="rounded-2xl border border-amber-500/15 bg-amber-500/5 p-4 text-sm leading-relaxed text-amber-200">
+                      {latestPerformanceAnalysis.analysis.message || 'Detailed AI insights are not available for this session.'}
+                    </p>
+                  ) : (
+                    <p className="rounded-2xl border border-white/6 p-4 text-sm text-slate-500">
+                      AI insights will appear here after an interview has been analyzed.
+                    </p>
                   )}
                 </motion.div>
               </div>

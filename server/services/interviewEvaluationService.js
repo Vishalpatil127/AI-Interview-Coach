@@ -17,17 +17,16 @@
  *   Practical examples         10 %
  *
  * evaluationSource field:
- *   'gemini'   — real AI evaluation
- *   'fallback' — local heuristic (Gemini unavailable / failed)
- *   'empty'    — answer was blank or trivially short
+ *   'gemini'       — rubric-based AI evaluation
+ *   'unavailable'  — no score assigned because Gemini could not evaluate
+ *   'empty'        — answer was blank or too short to assess
  */
 
 import { generateJSON, isGeminiConfigured } from './geminiClient.js';
 
 /* ── Constants ────────────────────────────────────────────────────────────── */
 
-const MIN_ANSWER_LENGTH   = 15;   // characters — below this we treat as empty
-const SCORE_MIN           = 1;
+const SCORE_MIN           = 0;
 const SCORE_MAX           = 10;
 const RUBRIC_WEIGHTS = {
   technicalCorrectness:   0.30,
@@ -71,54 +70,27 @@ function validateEvaluation(ev) {
 function emptyAnswerEvaluation(questionId) {
   return {
     questionId,
-    score: SCORE_MIN,
+    score: 0,
     evaluationSource: 'empty',
     rubric: null,
     strengths: [],
     improvements: [
-      'No answer was provided for this question.',
-      'In a real interview, always attempt an answer — even a partial response demonstrates effort and thinking.',
+      'No assessable answer was provided for this question.',
+      'Provide a complete attempt so your understanding can be evaluated.',
     ],
-    idealAnswer: 'Answer was not provided.',
+    idealAnswer: 'No assessable answer was provided.',
   };
 }
 
-/** Heuristic fallback — used only when Gemini is unavailable / fails */
-function heuristicEvaluation(questionId, answerText, question) {
-  const wordCount = answerText.trim().split(/\s+/).filter(Boolean).length;
-
-  // Basic heuristics — these are intentionally disclosed as estimates
-  const hasExample      = /\b(for example|for instance|such as|e\.g\.|in my|i built|i worked|i used|at \w+)\b/i.test(answerText);
-  const hasStar         = /\b(situation|task|action|result)\b/i.test(answerText);
-  const isDetailed      = wordCount >= 60;
-  const isMedium        = wordCount >= 30;
-
-  let score = SCORE_MIN;
-  if (isDetailed && hasExample) score = 6;
-  else if (isDetailed)          score = 5;
-  else if (isMedium && hasStar) score = 5;
-  else if (isMedium)            score = 4;
-  else if (wordCount >= 15)     score = 3;
-  else                          score = 2;
-
-  const strengths = [];
-  const improvements = [];
-
-  if (isDetailed) strengths.push('Provided a detailed response with sufficient depth.');
-  if (hasExample) strengths.push('Included practical examples to support the answer.');
-  if (hasStar)    strengths.push('Used a structured approach (STAR method) to frame the response.');
-  if (!isDetailed)  improvements.push('Expand your answer — aim for at least 60 words to demonstrate depth.');
-  if (!hasExample)  improvements.push('Include a concrete example (project, situation, or outcome) to make your answer more credible.');
-  if (!hasStar)     improvements.push('Structure your response using STAR: Situation → Task → Action → Result.');
-
+function unavailableEvaluation(questionId) {
   return {
     questionId,
-    score,
-    evaluationSource: 'fallback',
+    score: null,
+    evaluationSource: 'unavailable',
     rubric: null,
-    strengths: strengths.length ? strengths : ['Attempted the question.'],
-    improvements: improvements.length ? improvements : ['Review the ideal answer structure below.'],
-    idealAnswer: `A strong answer would directly address: "${question}". Use the STAR method — describe the Situation, your Task, the specific Action you took, and the measurable Result. Include a concrete example from your own experience.`,
+    strengths: [],
+    improvements: ['A rubric-based score could not be generated because Gemini evaluation is unavailable.'],
+    idealAnswer: 'An AI-generated ideal answer is unavailable for this response.',
   };
 }
 
@@ -141,13 +113,13 @@ function heuristicEvaluation(questionId, answerText, question) {
  * @returns {object} evaluation — { questionId, score, evaluationSource, rubric, strengths, improvements, idealAnswer }
  */
 export async function evaluateOpenEndedAnswer({ questionId, question, answerText, expectedKeyPoints = [], jobTitle = '', experienceLevel = '' }) {
-  // Handle empty / trivially short answers without an AI call
-  if (!answerText || answerText.trim().length < MIN_ANSWER_LENGTH) {
+  // An empty answer has no assessable content and does not need an AI call.
+  if (!answerText || !answerText.trim()) {
     return emptyAnswerEvaluation(questionId);
   }
 
   if (!isGeminiConfigured) {
-    return heuristicEvaluation(questionId, answerText, question);
+    return unavailableEvaluation(questionId);
   }
 
   const keyPointsSection = expectedKeyPoints.length
@@ -169,11 +141,12 @@ Evaluate the answer across exactly these 6 dimensions. For each dimension, provi
   - feedback: one sentence explaining the score
 
 Scoring guidance:
-  1–3  = Poor / missing / irrelevant
-  4–5  = Partial / some understanding shown
-  6–7  = Good with minor gaps
-  8–9  = Strong and thorough
-  10   = Exceptional, could not be improved
+  0    = No answer or no assessable evidence
+  1–2  = Poor / missing / irrelevant
+  3–4  = Partial / some understanding shown, with major gaps
+  5–6  = Adequate core understanding with notable omissions
+  7–8  = Strong and thorough with minor gaps
+  9–10 = Exceptional, accurate, and complete
 
 Then provide:
   - overallScore: weighted average (do NOT simply average — use weights: technicalCorrectness 30%, relevance 20%, completeness 15%, problemSolvingApproach 15%, communicationClarity 10%, practicalExamples 10%)
@@ -182,8 +155,8 @@ Then provide:
   - idealAnswer: a model answer of 150–250 words using the STAR method
 
 Important rules:
-  - Score 1 for empty or completely irrelevant answers
-  - Score 2–3 for very short answers lacking substance (under 20 words)
+  - Score 0 for empty answers
+  - Do NOT infer quality from answer length alone
   - Do NOT inflate scores — be honest and calibrated
   - Base scores on content quality, NOT answer length alone
   - Return ONLY valid JSON matching the schema`;
@@ -217,13 +190,16 @@ Important rules:
       responseSchema,
       context: `Open-ended eval Q${questionId}`,
       validate: (d) =>
-        d &&
-        typeof d.overallScore === 'number' &&
-        d.rubric &&
-        typeof d.rubric.technicalCorrectness?.score === 'number' &&
-        Array.isArray(d.strengths) &&
-        Array.isArray(d.improvements) &&
-        typeof d.idealAnswer === 'string',
+        validateEvaluation({
+          score: d?.overallScore,
+          strengths: d?.strengths,
+          improvements: d?.improvements,
+          idealAnswer: d?.idealAnswer,
+        }) &&
+        Object.keys(RUBRIC_WEIGHTS).every((dimension) =>
+          typeof d.rubric?.[dimension]?.score === 'number' &&
+          typeof d.rubric[dimension].feedback === 'string'
+        ),
     });
 
     // Re-compute weighted score server-side — never trust the AI's math blindly
@@ -249,8 +225,8 @@ Important rules:
     };
 
   } catch (err) {
-    console.warn(`[evaluationService] Gemini failed for Q${questionId}: ${err.message} — using heuristic fallback`);
-    return heuristicEvaluation(questionId, answerText, question);
+    console.warn(`[evaluationService] Gemini failed for Q${questionId}: ${err.message} — score not assigned`);
+    return unavailableEvaluation(questionId);
   }
 }
 
@@ -292,22 +268,28 @@ export async function evaluateAllOpenEndedAnswers({ questions, userAnswers, jobT
     evaluations.push(ev);
   }
 
-  // Overall score = average of individual scores, clamped
-  const scores = evaluations.map((e) => e.score);
-  const avg    = scores.reduce((a, b) => a + b, 0) / (scores.length || 1);
-  const overallScore = clampScore(avg);
+  // Do not publish a partial average when one or more answers could not be evaluated.
+  const scores = evaluations.map((evaluation) => evaluation.score);
+  const allScored = scores.length > 0 && scores.every((score) => typeof score === 'number' && Number.isFinite(score));
+  const overallScore = allScored
+    ? clampScore(scores.reduce((sum, score) => sum + score, 0) / scores.length)
+    : null;
 
   // Determine predominant evaluation source
   const sources     = new Set(evaluations.map((e) => e.evaluationSource));
-  const evalSource  = sources.has('gemini') ? (sources.size === 1 ? 'gemini' : 'mixed') : 'fallback';
+  const evalSource  = sources.has('unavailable')
+    ? (sources.has('gemini') ? 'mixed' : 'unavailable')
+    : (sources.has('gemini') ? (sources.size === 1 ? 'gemini' : 'mixed') : 'empty');
 
   // Build a contextual summary
   const geminiCount   = evaluations.filter((e) => e.evaluationSource === 'gemini').length;
-  const fallbackCount = evaluations.filter((e) => e.evaluationSource === 'fallback').length;
+  const unavailableCount = evaluations.filter((e) => e.evaluationSource === 'unavailable').length;
   const emptyCount    = evaluations.filter((e) => e.evaluationSource === 'empty').length;
 
   let overallSummary = '';
-  if (overallScore >= 8) {
+  if (overallScore === null) {
+    overallSummary = 'No overall score was assigned because Gemini could not evaluate every answer using the rubric.';
+  } else if (overallScore >= 8) {
     overallSummary = `Outstanding performance! You scored ${overallScore}/10 overall. Your answers demonstrated strong technical depth, clear communication, and solid practical experience.`;
   } else if (overallScore >= 6) {
     overallSummary = `Good effort — you scored ${overallScore}/10. Your answers showed a solid foundation. Focus on adding more concrete examples and deepening technical explanations to reach the next level.`;
@@ -321,10 +303,10 @@ export async function evaluateAllOpenEndedAnswers({ questions, userAnswers, jobT
     overallSummary += ` Note: ${emptyCount} question${emptyCount > 1 ? 's were' : ' was'} left unanswered.`;
   }
 
-  if (evalSource === 'fallback') {
-    overallSummary += ' (Scores are estimates — AI evaluation was unavailable during this session.)';
+  if (evalSource === 'unavailable') {
+    overallSummary += ` ${unavailableCount} answer${unavailableCount === 1 ? '' : 's'} could not be evaluated; no estimated score was substituted.`;
   } else if (evalSource === 'mixed') {
-    overallSummary += ` (${geminiCount} of ${evaluations.length} answers were AI-evaluated; ${fallbackCount + emptyCount} used estimates.)`;
+    overallSummary += ` (${geminiCount} answers were AI-evaluated; ${unavailableCount} could not be evaluated and ${emptyCount} were unassessable.)`;
   }
 
   return {
