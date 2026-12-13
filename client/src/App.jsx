@@ -15,6 +15,7 @@ const Reviews = lazy(() => import('./pages/Reviews.jsx'));
 const Interview = lazy(() => import('./pages/InterviewPage.jsx'));
 const AIMockInterview = lazy(() => import('./pages/AIMockInterviewPage.jsx'));
 const ResultsPage = lazy(() => import('./pages/ResultsPage.jsx'));
+const LearningRoadmap = lazy(() => import('./pages/LearningRoadmap.jsx'));
 
 function ProtectedRoute({ children }) {
   const { isAuthenticated } = useAuth();
@@ -53,6 +54,14 @@ function AppRoutes() {
           element={
             <ProtectedRoute>
               <Reviews />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/learning-roadmap"
+          element={
+            <ProtectedRoute>
+              <LearningRoadmap />
             </ProtectedRoute>
           }
         />

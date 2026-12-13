@@ -14,6 +14,7 @@ import authRoutes      from './routes/authRoutes.js';
 import resumeRoutes    from './routes/resumeRoutes.js';
 import interviewRoutes from './routes/interviewRoutes.js';
 import reviewRoutes    from './routes/reviewRoutes.js';
+import learningRoadmapRoutes from './routes/learningRoadmapRoutes.js';
 
 dotenv.config();
 
@@ -72,6 +73,7 @@ app.use('/api/auth/reset-password',  resetLimiter);
 app.use('/api/resume',         resumeRoutes);
 app.use('/api/interviews',     interviewRoutes);
 app.use('/api/reviews',        reviewRoutes);
+app.use('/api/learning-roadmap', learningRoadmapRoutes);
 
 app.get('/', (_req, res) => {
   res.json({ status: 'ok', message: 'AI Interview Coach API is running' });

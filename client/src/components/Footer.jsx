@@ -1,5 +1,6 @@
 const links = [
   { label: 'Dashboard', href: '/dashboard' },
+  { label: 'Learning Roadmap', href: '/learning-roadmap' },
   { label: 'Profile',   href: '/profile' },
   { label: 'Reviews',   href: '/reviews' },
   { label: 'Support',   href: '/forgot-password' },

@@ -1,6 +1,7 @@
 import { useAuth } from '../context/AuthContext.jsx';
 import { useEffect, useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { Link } from 'react-router-dom';
 import ResumeUpload from '../components/ResumeUpload.jsx';
 import StartInterviewModal from '../components/StartInterviewModal.jsx';
 import { DashboardSkeleton, HistoryTableSkeleton } from '../components/Skeleton.jsx';
@@ -367,6 +368,10 @@ export default function Dashboard() {
               )}
             </div>
             <div className="flex flex-wrap gap-3">
+              <Link to="/learning-roadmap"
+                className="rounded-2xl border border-indigo-400/25 bg-indigo-500/10 px-5 py-3 text-sm font-semibold text-indigo-200 transition hover:bg-indigo-500/20">
+                Learning Roadmap
+              </Link>
               <motion.button whileTap={{ scale: 0.97 }} onClick={() => setShowModal(true)}
                 className="btn-primary flex items-center gap-2 rounded-2xl px-6 py-3 text-sm font-semibold text-white">
                 ⚡ Start Interview
