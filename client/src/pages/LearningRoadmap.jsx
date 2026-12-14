@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { useAuth } from '../context/AuthContext.jsx';
+import WorkspaceShell from '../components/WorkspaceShell.jsx';
 
 const difficultyStyles = {
   easy: 'border-emerald-500/25 bg-emerald-500/10 text-emerald-300',
@@ -50,6 +51,7 @@ export default function LearningRoadmap() {
   const topics = useMemo(() => roadmap?.weakTopics || [], [roadmap]);
 
   const regenerate = async () => {
+    if (completedCount > 0 && !window.confirm('Regenerate this plan? Your current task progress may be replaced.')) return;
     setRegenerating(true);
     setError('');
     try {
@@ -91,9 +93,10 @@ export default function LearningRoadmap() {
   };
 
   return (
+    <WorkspaceShell>
     <div className="min-h-screen bg-[#070614] text-white">
       <header className="border-b border-white/8 bg-[#0b0920]/80">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-5 py-5 sm:px-8">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-5 py-4 sm:px-8 sm:py-5">
           <Link to="/dashboard" className="text-sm font-medium text-slate-400 transition hover:text-white">
             ← Dashboard
           </Link>
@@ -109,7 +112,7 @@ export default function LearningRoadmap() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-7xl space-y-8 px-5 py-8 sm:px-8 sm:py-12">
+      <main className="mx-auto max-w-7xl space-y-8 px-4 py-8 sm:px-8 sm:py-12">
         <section className="relative overflow-hidden rounded-3xl border border-white/10 p-6 sm:p-9"
           style={{ background: 'linear-gradient(135deg, rgba(99,102,241,.18), rgba(139,92,246,.11) 55%, rgba(6,182,212,.08))' }}>
           <div className="bg-grid absolute inset-0 opacity-30" />
@@ -136,7 +139,7 @@ export default function LearningRoadmap() {
                   </div>
                   <p className="pb-1 text-xs text-slate-400">{completedCount} of {totalCount} tasks</p>
                 </div>
-                <div className="mt-4 h-2 overflow-hidden rounded-full bg-white/10">
+                <div role="progressbar" aria-label="Roadmap completion" aria-valuemin="0" aria-valuemax="100" aria-valuenow={progress} className="mt-4 h-2 overflow-hidden rounded-full bg-white/10">
                   <div className="h-full rounded-full bg-gradient-to-r from-indigo-400 to-cyan-400 transition-all duration-500" style={{ width: `${progress}%` }} />
                 </div>
               </div>
@@ -242,6 +245,7 @@ export default function LearningRoadmap() {
                       </div>
                       <button
                         type="button"
+                        aria-pressed={task.completed}
                         disabled={updatingTaskId === task._id}
                         onClick={() => toggleTask(task)}
                         className={`mt-5 flex w-full items-center justify-center gap-2 rounded-xl border px-4 py-3 text-sm font-semibold transition disabled:opacity-60 ${
@@ -266,5 +270,6 @@ export default function LearningRoadmap() {
         )}
       </main>
     </div>
+    </WorkspaceShell>
   );
 }

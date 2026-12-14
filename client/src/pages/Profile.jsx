@@ -3,33 +3,46 @@ import { motion } from 'framer-motion';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
 import { ProfileSkeleton } from '../components/Skeleton.jsx';
+import WorkspaceShell from '../components/WorkspaceShell.jsx';
 
 export default function Profile() {
   const { token, user, login, logout } = useAuth();
   const toast = useToast();
   const [profile, setProfile] = useState({ name: '', email: '', headline: '', location: '', bio: '', phone: '' });
+  const [originalProfile, setOriginalProfile] = useState({ name: '', email: '', headline: '', location: '', bio: '', phone: '' });
   const [loading, setLoading] = useState(true);
   const [saving,  setSaving]  = useState(false);
   const [focused, setFocused] = useState('');
+  const [loadError, setLoadError] = useState('');
+  const [reloadKey, setReloadKey] = useState(0);
+  const hasChanges = JSON.stringify(profile) !== JSON.stringify(originalProfile);
 
   useEffect(() => {
     let mounted = true;
     async function loadProfile() {
       setLoading(true);
+      setLoadError('');
       try {
         const res  = await fetch('/api/auth/profile', { headers: { Authorization: token ? `Bearer ${token}` : undefined } });
         const data = await res.json();
         if (!res.ok) throw new Error(data.message || 'Failed to load profile');
-        if (mounted) setProfile(data.user);
+        if (mounted) {
+          const nextProfile = { name: '', email: '', headline: '', location: '', bio: '', phone: '', ...data.user };
+          setProfile(nextProfile);
+          setOriginalProfile(nextProfile);
+        }
       } catch (err) {
-        if (mounted) toast.error('Could not load profile', err.message);
+        if (mounted) {
+          setLoadError(err.message || 'Could not load your profile.');
+          toast.error('Could not load profile', err.message);
+        }
       } finally {
         if (mounted) setLoading(false);
       }
     }
     loadProfile();
     return () => { mounted = false; };
-  }, [token]);
+  }, [token, reloadKey]);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -47,7 +60,9 @@ export default function Profile() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.message || 'Failed to save profile');
-      login({ token, user: data.user });
+      setProfile(data.user);
+      setOriginalProfile(data.user);
+      login({ token, user: data.user, redirect: false });
       toast.success('Profile saved', 'Your details have been updated successfully.');
     } catch (err) {
       toast.error('Save failed', err.message);
@@ -56,7 +71,7 @@ export default function Profile() {
     }
   };
 
-  if (loading) return <ProfileSkeleton />;
+  if (loading) return <WorkspaceShell><ProfileSkeleton /></WorkspaceShell>;
 
   const fields = [
     { name: 'name',     label: 'Full Name',  type: 'text',  placeholder: 'Jane Doe',         col: 1 },
@@ -67,6 +82,7 @@ export default function Profile() {
   ];
 
   return (
+    <WorkspaceShell>
     <div className="min-h-screen bg-[#070614] bg-grid text-white">
       <div className="orb orb-1" style={{ opacity: 0.12 }} />
       <div className="orb orb-2" style={{ opacity: 0.10 }} />
@@ -76,7 +92,7 @@ export default function Profile() {
         className="sticky top-0 z-30 border-b border-white/6"
         style={{ background: 'rgba(7,6,20,0.85)', backdropFilter: 'blur(20px)' }}>
         <div className="mx-auto flex max-w-3xl items-center justify-between px-6 py-4">
-          <div className="flex items-center gap-3">
+          <div className="hidden items-center gap-3 sm:flex lg:hidden">
             <div className="h-8 w-8 rounded-xl bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center text-white font-bold text-xs">AI</div>
             <span className="font-semibold text-white tracking-tight hidden sm:block">Interview Coach</span>
           </div>
@@ -101,15 +117,21 @@ export default function Profile() {
           </div>
         </div>
 
-        <div className="rounded-3xl border border-white/8 p-6 sm:p-8" style={{ background: 'rgba(255,255,255,0.03)' }}>
+        {loadError ? (
+          <div role="alert" className="rounded-3xl border border-rose-400/20 bg-rose-500/[.08] p-6 sm:p-8">
+            <h2 className="text-lg font-semibold text-white">Could not load your profile</h2>
+            <p className="mt-2 text-sm text-rose-100">{loadError}</p>
+            <button type="button" onClick={() => setReloadKey((key) => key + 1)} className="mt-5 rounded-xl border border-rose-300/20 px-4 py-2.5 text-sm font-semibold text-rose-100 hover:bg-rose-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300">Try again</button>
+          </div>
+        ) : <div className="rounded-3xl border border-white/8 p-6 sm:p-8" style={{ background: 'rgba(255,255,255,0.03)' }}>
           <form onSubmit={handleSave} className="space-y-5">
             <div className="grid gap-5 sm:grid-cols-2">
               {fields.filter((f) => f.col === 1).map((f) => (
                 <div key={f.name}>
-                  <label className="block text-xs font-medium text-slate-400 uppercase tracking-wider mb-1.5">{f.label}</label>
+                  <label htmlFor={`profile-${f.name}`} className="block text-xs font-medium text-slate-400 uppercase tracking-wider mb-1.5">{f.label}</label>
                   <div className={`rounded-2xl transition-all duration-200 ${focused === f.name ? 'ring-2 ring-indigo-500/30' : ''}`}>
                     <input
-                      name={f.name} type={f.type} value={profile[f.name] || ''}
+                      id={`profile-${f.name}`} name={f.name} type={f.type} value={profile[f.name] || ''}
                       onChange={handleChange} disabled={f.disabled}
                       onFocus={() => setFocused(f.name)} onBlur={() => setFocused('')}
                       placeholder={f.placeholder}
@@ -124,10 +146,10 @@ export default function Profile() {
 
             {fields.filter((f) => f.col === 2).map((f) => (
               <div key={f.name}>
-                <label className="block text-xs font-medium text-slate-400 uppercase tracking-wider mb-1.5">{f.label}</label>
+                <label htmlFor={`profile-${f.name}`} className="block text-xs font-medium text-slate-400 uppercase tracking-wider mb-1.5">{f.label}</label>
                 <div className={`rounded-2xl transition-all duration-200 ${focused === f.name ? 'ring-2 ring-indigo-500/30' : ''}`}>
                   <input
-                    name={f.name} type={f.type} value={profile[f.name] || ''}
+                    id={`profile-${f.name}`} name={f.name} type={f.type} value={profile[f.name] || ''}
                     onChange={handleChange}
                     onFocus={() => setFocused(f.name)} onBlur={() => setFocused('')}
                     placeholder={f.placeholder}
@@ -139,9 +161,9 @@ export default function Profile() {
             ))}
 
             <div>
-              <label className="block text-xs font-medium text-slate-400 uppercase tracking-wider mb-1.5">Bio</label>
+              <label htmlFor="profile-bio" className="block text-xs font-medium text-slate-400 uppercase tracking-wider mb-1.5">Bio</label>
               <div className={`rounded-2xl transition-all duration-200 ${focused === 'bio' ? 'ring-2 ring-indigo-500/30' : ''}`}>
-                <textarea name="bio" value={profile.bio || ''} onChange={handleChange} rows={4}
+                <textarea id="profile-bio" name="bio" value={profile.bio || ''} onChange={handleChange} rows={4}
                   onFocus={() => setFocused('bio')} onBlur={() => setFocused('')}
                   placeholder="Tell us a bit about yourself..."
                   className="w-full rounded-2xl border border-white/10 px-4 py-3 text-sm text-white placeholder-slate-500 outline-none focus:border-indigo-500/60 transition-all resize-none"
@@ -150,11 +172,13 @@ export default function Profile() {
             </div>
 
             <div className="flex items-center justify-end gap-3 pt-2">
-              <button type="button" onClick={() => window.location.reload()}
-                className="rounded-2xl border border-white/10 px-5 py-3 text-sm text-slate-400 hover:text-white hover:border-white/20 transition-all">
+              <button type="button" disabled={!hasChanges || saving} onClick={() => {
+                if (window.confirm('Discard your unsaved profile changes?')) setProfile(originalProfile);
+              }}
+                className="rounded-2xl border border-white/10 px-5 py-3 text-sm text-slate-400 hover:text-white hover:border-white/20 transition-all disabled:cursor-not-allowed disabled:opacity-40">
                 Reset
               </button>
-              <motion.button type="submit" disabled={saving} whileTap={{ scale: 0.98 }}
+              <motion.button type="submit" disabled={saving || !hasChanges} aria-busy={saving} whileTap={{ scale: 0.98 }}
                 className="btn-primary rounded-2xl px-6 py-3 text-sm font-semibold text-white disabled:opacity-60">
                 {saving
                   ? <span className="flex items-center gap-2"><span className="h-4 w-4 rounded-full border-2 border-white/30 border-t-white animate-spin" />Saving...</span>
@@ -162,8 +186,9 @@ export default function Profile() {
               </motion.button>
             </div>
           </form>
-        </div>
+        </div>}
       </motion.main>
     </div>
+    </WorkspaceShell>
   );
 }

@@ -6,6 +6,8 @@ import { useToast } from '../context/ToastContext.jsx';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import confetti from 'canvas-confetti';
 import { ResultsSkeleton } from '../components/Skeleton.jsx';
+import WorkspaceShell from '../components/WorkspaceShell.jsx';
+import { useBookmarks } from '../hooks/useBookmarks.js';
 
 const CATEGORY_LABELS = {
   technicalKnowledge: 'Technical Knowledge',
@@ -87,9 +89,11 @@ export default function ResultsPage() {
   const toast         = useToast();
   const reportRef     = useRef(null);
   const confettiFired = useRef(false);
+  const { isBookmarked, storageError: bookmarkStorageError, toggle: toggleBookmark } = useBookmarks();
 
   const [loading, setLoading]     = useState(true);
   const [error, setError]         = useState('');
+  const [reloadKey, setReloadKey] = useState(0);
   const [session, setSession]     = useState(null);
   const [openIndex, setOpenIndex] = useState(null);
   const [savingPdf, setSavingPdf] = useState(false);
@@ -139,7 +143,7 @@ export default function ResultsPage() {
     }
     loadSession();
     return () => { mounted = false; };
-  }, [sessionId, token]);
+  }, [sessionId, token, reloadKey]);
 
   /* fire confetti once when high score loads */
   const evaluation  = session?.evaluationResult || null;
@@ -186,6 +190,19 @@ export default function ResultsPage() {
     }
   };
 
+  const handleQuestionBookmark = (questionId, question, type) => {
+    if (questionId == null) return;
+    const saved = isBookmarked(sessionId, questionId);
+    if (saved && !window.confirm('Remove this question from your saved questions?')) return;
+    toggleBookmark({
+      sessionId,
+      questionId: String(questionId),
+      question: question || 'Question text not available',
+      type: type || 'question',
+      jobTitle: session?.jobTitle || 'Interview',
+    });
+  };
+
   /* PDF */
   const handleDownloadPDF = async () => {
     if (!reportRef.current || !evaluation) return;
@@ -217,25 +234,32 @@ export default function ResultsPage() {
   const createdAt = session?.createdAt ? new Date(session.createdAt).toLocaleString() : 'Unknown date';
 
   /* ── states ── */
-  if (loading) return <ResultsSkeleton />;
+  if (loading) return <WorkspaceShell><ResultsSkeleton /></WorkspaceShell>;
 
   if (error && !session) return (
-    <div className="min-h-screen bg-[#070614] flex items-center justify-center px-6">
-      <div className="w-full max-w-md rounded-3xl border border-red-500/20 bg-red-500/8 p-8 text-center">
+    <WorkspaceShell>
+    <main className="flex min-h-[70vh] items-center justify-center px-4 py-10 sm:px-6">
+      <div role="alert" className="w-full max-w-md rounded-3xl border border-red-500/20 bg-red-500/[.08] p-8 text-center">
         <p className="text-4xl mb-4">😕</p>
         <h2 className="text-xl font-bold text-white mb-2">Unable to load results</h2>
         <p className="text-slate-400 text-sm mb-6">{error}</p>
+        <button type="button" onClick={() => setReloadKey((key) => key + 1)}
+          className="mr-3 rounded-2xl border border-white/10 px-5 py-3 text-sm font-medium text-slate-300 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400">
+          Try again
+        </button>
         <button onClick={() => navigate('/dashboard')}
           className="btn-primary rounded-2xl px-6 py-3 text-sm font-semibold text-white">
           Back to Dashboard
         </button>
       </div>
-    </div>
+    </main>
+    </WorkspaceShell>
   );
 
   if (!session) return null;
 
   return (
+    <WorkspaceShell>
     <div className="min-h-screen bg-[#070614] bg-grid text-white">
       <div className="orb orb-1" style={{ opacity: 0.12 }} />
       <div className="orb orb-2" style={{ opacity: 0.1  }} />
@@ -247,7 +271,7 @@ export default function ResultsPage() {
         style={{ background: 'rgba(7,6,20,0.85)', backdropFilter: 'blur(20px)' }}
       >
         <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-4">
-          <div className="flex items-center gap-3">
+          <div className="hidden items-center gap-3 sm:flex lg:hidden">
             <div className="h-8 w-8 rounded-xl bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center text-white font-bold text-xs">AI</div>
             <span className="font-semibold text-white tracking-tight hidden sm:block">Interview Coach</span>
           </div>
@@ -261,6 +285,9 @@ export default function ResultsPage() {
       </motion.header>
 
       <main className="mx-auto max-w-6xl px-6 py-10 space-y-8">
+        {bookmarkStorageError && (
+          <p role="status" className="rounded-2xl border border-amber-400/20 bg-amber-500/[.08] px-4 py-3 text-sm text-amber-100">{bookmarkStorageError}</p>
+        )}
 
         {/* ── score hero ── */}
         <motion.div initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5 }}
@@ -515,6 +542,7 @@ export default function ResultsPage() {
             const questionType = question.type ? question.type.replace(/-/g, ' ') : 'Unknown';
             const scoreColor  = item.score == null ? 'text-slate-500' : item.score >= 8 ? 'text-emerald-400' : item.score >= 5 ? 'text-amber-400' : 'text-red-400';
             const isOpen      = openIndex === index;
+            const bookmarkQuestionId = item.questionId ?? question.id ?? question._id;
 
             return (
               <motion.div key={index} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: index * 0.03 }}
@@ -532,10 +560,22 @@ export default function ResultsPage() {
                     </div>
                     <p className="text-white font-medium leading-snug">{question.question || 'Question text not available'}</p>
                   </div>
-                  <button onClick={() => setOpenIndex(isOpen ? null : index)}
-                    className="shrink-0 rounded-2xl border border-white/10 px-4 py-2 text-xs font-medium text-slate-400 hover:text-white hover:border-white/20 transition-all">
+                  <div className="flex shrink-0 flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={bookmarkQuestionId == null}
+                    aria-pressed={bookmarkQuestionId == null ? false : isBookmarked(sessionId, bookmarkQuestionId)}
+                    aria-label={`${bookmarkQuestionId != null && isBookmarked(sessionId, bookmarkQuestionId) ? 'Remove bookmark for' : 'Save'} question ${index + 1}`}
+                    onClick={() => handleQuestionBookmark(bookmarkQuestionId, question.question, question.type)}
+                    className="rounded-2xl border border-indigo-400/20 bg-indigo-500/[.06] px-4 py-2 text-xs font-medium text-indigo-200 hover:bg-indigo-500/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+                  >
+                    {isBookmarked(sessionId, item.questionId) ? '★ Saved' : '☆ Save'}
+                  </button>
+                  <button type="button" aria-expanded={isOpen} aria-controls={`question-details-${index}`} onClick={() => setOpenIndex(isOpen ? null : index)}
+                    className="rounded-2xl border border-white/10 px-4 py-2 text-xs font-medium text-slate-400 hover:text-white hover:border-white/20 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400">
                     {isOpen ? 'Hide' : 'View details'}
                   </button>
+                  </div>
                 </div>
 
                 {/* expandable detail */}
@@ -543,6 +583,7 @@ export default function ResultsPage() {
                   {isOpen && (
                     <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }}
                       exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.3 }}
+                      id={`question-details-${index}`}
                       className="overflow-hidden border-t border-white/6">
                       <div className="p-6 space-y-5">
 
@@ -651,5 +692,6 @@ export default function ResultsPage() {
         </div>
       </main>
     </div>
+    </WorkspaceShell>
   );
 }

@@ -1,5 +1,5 @@
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
-import { AnimatePresence } from 'framer-motion';
+import { AnimatePresence, MotionConfig } from 'framer-motion';
 import { AuthProvider, useAuth } from './context/AuthContext.jsx';
 import { ToastProvider } from './context/ToastContext.jsx';
 import { lazy, Suspense } from 'react';
@@ -16,6 +16,7 @@ const Interview = lazy(() => import('./pages/InterviewPage.jsx'));
 const AIMockInterview = lazy(() => import('./pages/AIMockInterviewPage.jsx'));
 const ResultsPage = lazy(() => import('./pages/ResultsPage.jsx'));
 const LearningRoadmap = lazy(() => import('./pages/LearningRoadmap.jsx'));
+const BookmarksPage = lazy(() => import('./pages/BookmarksPage.jsx'));
 
 function ProtectedRoute({ children }) {
   const { isAuthenticated } = useAuth();
@@ -27,7 +28,12 @@ function AppRoutes() {
 
   return (
     <AnimatePresence mode="wait">
-      <Suspense fallback={<div className="min-h-screen bg-[#070614]" />}>
+      <Suspense fallback={
+        <div role="status" aria-label="Loading page" className="flex min-h-screen items-center justify-center bg-[#070614] text-sm text-slate-400">
+          <span className="mr-3 h-5 w-5 animate-spin rounded-full border-2 border-indigo-300/30 border-t-indigo-300" />
+          Loading your workspace…
+        </div>
+      }>
         <Routes location={location} key={location.pathname}>
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
@@ -62,6 +68,14 @@ function AppRoutes() {
           element={
             <ProtectedRoute>
               <LearningRoadmap />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/bookmarks"
+          element={
+            <ProtectedRoute>
+              <BookmarksPage />
             </ProtectedRoute>
           }
         />
@@ -101,12 +115,14 @@ function App() {
     <BrowserRouter>
       <AuthProvider>
         <ToastProvider>
-          <div className="min-h-screen flex flex-col">
-            <div className="flex-1">
-              <AppRoutes />
+          <MotionConfig reducedMotion="user">
+            <div className="min-h-screen flex flex-col">
+              <div className="flex-1">
+                <AppRoutes />
+              </div>
+              <Footer />
             </div>
-            <Footer />
-          </div>
+          </MotionConfig>
         </ToastProvider>
       </AuthProvider>
     </BrowserRouter>

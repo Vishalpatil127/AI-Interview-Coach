@@ -22,7 +22,7 @@ export function Skeleton({ className = '' }) {
 /* ── Dashboard skeleton ── */
 export function DashboardSkeleton() {
   return (
-    <div className="min-h-screen bg-[#070614] text-white">
+    <div role="status" aria-label="Loading dashboard" aria-busy="true" className="min-h-screen bg-[#070614] text-white">
       {/* Navbar */}
       <div className="sticky top-0 z-30 border-b border-white/6 px-6 py-4"
         style={{ background: 'rgba(7,6,20,0.85)' }}>
@@ -70,7 +70,7 @@ export function DashboardSkeleton() {
 /* ── Results page skeleton ── */
 export function ResultsSkeleton() {
   return (
-    <div className="min-h-screen bg-[#070614] text-white">
+    <div role="status" aria-label="Loading interview results" aria-busy="true" className="min-h-screen bg-[#070614] text-white">
       {/* Navbar */}
       <div className="border-b border-white/6 px-6 py-4" style={{ background: 'rgba(7,6,20,0.85)' }}>
         <div className="mx-auto flex max-w-6xl items-center justify-between">
@@ -158,7 +158,7 @@ export function InterviewSkeleton() {
 /* ── Profile page skeleton ── */
 export function ProfileSkeleton() {
   return (
-    <div className="min-h-screen bg-[#070614] text-white">
+    <div role="status" aria-label="Loading profile" aria-busy="true" className="min-h-screen bg-[#070614] text-white">
       <div className="border-b border-white/6 px-6 py-4" style={{ background: 'rgba(7,6,20,0.85)' }}>
         <div className="mx-auto flex max-w-3xl items-center justify-between">
           <div className="flex items-center gap-3">

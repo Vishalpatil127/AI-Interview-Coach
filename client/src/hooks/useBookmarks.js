@@ -5,16 +5,29 @@ const STORAGE_KEY = 'ai_coach_bookmarks';
 function load() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? JSON.parse(raw) : [];
-  } catch {
-    return [];
+    const parsed = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(parsed)) {
+      return {
+        bookmarks: [],
+        storageError: 'Saved questions could not be read because the stored data is invalid.',
+      };
+    }
+    return {
+      bookmarks: parsed.filter((bookmark) =>
+        bookmark && typeof bookmark.id === 'string' &&
+        typeof bookmark.sessionId === 'string' &&
+        typeof bookmark.question === 'string'
+      ),
+      storageError: '',
+    };
+  } catch (error) {
+    return {
+      bookmarks: [],
+      storageError: error instanceof SyntaxError
+        ? 'Saved questions could not be read because the stored data is invalid.'
+        : 'Saved questions are unavailable in this browser.',
+    };
   }
-}
-
-function save(bookmarks) {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(bookmarks));
-  } catch { /* quota exceeded — silently ignore */ }
 }
 
 /**
@@ -30,10 +43,19 @@ function save(bookmarks) {
  * }
  */
 export function useBookmarks() {
-  const [bookmarks, setBookmarks] = useState(load);
+  const [state, setState] = useState(load);
+  const { bookmarks, storageError } = state;
 
-  // Persist on every change
-  useEffect(() => { save(bookmarks); }, [bookmarks]);
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(bookmarks));
+    } catch {
+      setState((previous) => ({
+        ...previous,
+        storageError: 'Changes to saved questions could not be stored in this browser.',
+      }));
+    }
+  }, [bookmarks]);
 
   const isBookmarked = useCallback(
     (sessionId, questionId) =>
@@ -43,18 +65,22 @@ export function useBookmarks() {
 
   const toggle = useCallback((bookmark) => {
     const id = `${bookmark.sessionId}_${bookmark.questionId}`;
-    setBookmarks((prev) => {
-      const exists = prev.some((b) => b.id === id);
-      if (exists) return prev.filter((b) => b.id !== id);
-      return [{ ...bookmark, id, savedAt: new Date().toISOString() }, ...prev];
+    setState((previous) => {
+      const exists = previous.bookmarks.some((b) => b.id === id);
+      if (exists) return { ...previous, bookmarks: previous.bookmarks.filter((b) => b.id !== id) };
+      return {
+        ...previous,
+        bookmarks: [{ ...bookmark, id, savedAt: new Date().toISOString() }, ...previous.bookmarks],
+      };
     });
   }, []);
 
-  const remove = useCallback((id) => {
-    setBookmarks((prev) => prev.filter((b) => b.id !== id));
-  }, []);
+  const remove = useCallback((id) => setState((previous) => ({
+    ...previous,
+    bookmarks: previous.bookmarks.filter((b) => b.id !== id),
+  })), []);
 
-  const clearAll = useCallback(() => setBookmarks([]), []);
+  const clearAll = useCallback(() => setState((previous) => ({ ...previous, bookmarks: [] })), []);
 
-  return { bookmarks, isBookmarked, toggle, remove, clearAll };
+  return { bookmarks, storageError, isBookmarked, toggle, remove, clearAll };
 }

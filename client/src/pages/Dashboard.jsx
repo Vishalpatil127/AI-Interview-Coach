@@ -6,6 +6,7 @@ import ResumeUpload from '../components/ResumeUpload.jsx';
 import StartInterviewModal from '../components/StartInterviewModal.jsx';
 import { DashboardSkeleton, HistoryTableSkeleton } from '../components/Skeleton.jsx';
 import Pagination from '../components/Pagination.jsx';
+import WorkspaceShell from '../components/WorkspaceShell.jsx';
 import {
   ResponsiveContainer, LineChart, Line, Area, AreaChart,
   XAxis, YAxis, Tooltip, CartesianGrid,
@@ -120,6 +121,7 @@ export default function Dashboard() {
   const [loadingHistory, setLoadingHistory] = useState(true);
   const [error, setError]                   = useState('');
   const [activeTab, setActiveTab]           = useState('overview');
+  const [reloadKey, setReloadKey]           = useState(0);
 
   // Pagination state for the history tab
   const [histPage, setHistPage]             = useState(1);
@@ -128,6 +130,8 @@ export default function Dashboard() {
   const [histTotalPages, setHistTotalPages] = useState(1);
   const [histLoading, setHistLoading]       = useState(false);
   const [histPageRows, setHistPageRows]     = useState([]);
+  const [histError, setHistError]           = useState('');
+  const [histReloadKey, setHistReloadKey]   = useState(0);
 
   // ── Load analytics + slim session list for charts in one shot ──
   useEffect(() => {
@@ -159,7 +163,7 @@ export default function Dashboard() {
     }
     load();
     return () => { mounted = false; };
-  }, [token]);
+  }, [token, reloadKey]);
 
   // ── Load a specific page of history (for the history tab)
   useEffect(() => {
@@ -167,6 +171,7 @@ export default function Dashboard() {
     let mounted = true;
     async function loadPage() {
       setHistLoading(true);
+      setHistError('');
       try {
         const res  = await fetch(`/api/interviews/history?page=${histPage}&limit=${histLimit}`, { headers: { Authorization: token ? `Bearer ${token}` : undefined } });
         if (!res.ok) throw new Error(await res.text());
@@ -176,14 +181,14 @@ export default function Dashboard() {
         setHistTotal(data.pagination?.total ?? 0);
         setHistTotalPages(data.pagination?.totalPages ?? 1);
       } catch (err) {
-        if (mounted) console.error('History page load failed', err.message);
+        if (mounted) setHistError(err.message || 'Unable to load interview history.');
       } finally {
         if (mounted) setHistLoading(false);
       }
     }
     loadPage();
     return () => { mounted = false; };
-  }, [token, activeTab, histPage, histLimit]);
+  }, [token, activeTab, histPage, histLimit, histReloadKey]);
 
   // ── Use server-computed metrics where available, fall back to client-side ──
   const totalSessions     = analytics?.totalSessions     ?? history.length;
@@ -270,9 +275,10 @@ export default function Dashboard() {
     { label: 'Day Streak',      value: streak > 0 ? `${streak} 🔥` : '0',             icon: '🔥', gradient: 'bg-orange-500' },
   ];
 
-  if (loadingHistory) return <DashboardSkeleton />;
+  if (loadingHistory) return <WorkspaceShell><DashboardSkeleton /></WorkspaceShell>;
 
   return (
+    <WorkspaceShell>
     <div className="min-h-screen bg-[#070614] bg-grid text-white">
       {/* Orbs */}
       <div className="orb orb-1" style={{ opacity: 0.18 }} />
@@ -288,16 +294,18 @@ export default function Dashboard() {
       >
         <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-4">
           {/* Logo */}
-          <div className="flex items-center gap-3">
+          <div className="hidden items-center gap-3 sm:flex lg:hidden">
             <div className="h-8 w-8 rounded-xl bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center text-white font-bold text-xs shadow-glow-sm">AI</div>
             <span className="font-semibold text-white tracking-tight hidden sm:block">Interview Coach</span>
           </div>
 
           {/* Nav tabs */}
-          <nav className="flex items-center gap-1 rounded-2xl p-1 border border-white/8" style={{ background: 'rgba(255,255,255,0.04)' }}>
+          <nav aria-label="Dashboard sections" className="flex items-center gap-1 rounded-2xl p-1 border border-white/8" style={{ background: 'rgba(255,255,255,0.04)' }}>
             {['overview', 'history', 'resume'].map((tab) => (
               <button
                 key={tab}
+                type="button"
+                aria-pressed={activeTab === tab}
                 onClick={() => setActiveTab(tab)}
                 className={`rounded-xl px-4 py-2 text-xs font-medium capitalize transition-all duration-200 ${
                   activeTab === tab
@@ -305,7 +313,7 @@ export default function Dashboard() {
                     : 'text-slate-400 hover:text-white'
                 }`}
               >
-                {tab}
+                {tab === 'resume' ? 'Resume' : tab}
               </button>
             ))}
           </nav>
@@ -327,11 +335,18 @@ export default function Dashboard() {
       </motion.header>
 
       <motion.main
-        className="mx-auto max-w-7xl px-6 py-10 space-y-8"
+        className="mx-auto max-w-7xl space-y-8 px-4 py-8 sm:px-6 sm:py-10"
         variants={pageVariants}
         initial="hidden"
         animate="visible"
       >
+        {error && (
+          <motion.div role="alert" initial={{ opacity: 0 }} animate={{ opacity: 1 }}
+            className="flex flex-col gap-3 rounded-2xl border border-red-500/20 bg-red-500/10 px-5 py-4 text-sm text-red-200 sm:flex-row sm:items-center sm:justify-between">
+            <span>{error}</span>
+            <button type="button" onClick={() => setReloadKey((key) => key + 1)} className="font-semibold underline underline-offset-4">Reload dashboard</button>
+          </motion.div>
+        )}
 
         {/* ── Hero banner ── */}
         <motion.div variants={cardVariants} className="relative overflow-hidden rounded-3xl border border-white/8 p-8"
@@ -692,7 +707,12 @@ export default function Dashboard() {
                   </motion.button>
                 </div>
 
-                {histLoading ? (
+                {histError ? (
+                  <div role="alert" className="m-5 flex flex-col gap-3 rounded-2xl border border-rose-400/20 bg-rose-500/[.08] p-4 text-sm text-rose-100 sm:flex-row sm:items-center sm:justify-between">
+                    <span>{histError}</span>
+                    <button type="button" onClick={() => setHistReloadKey((key) => key + 1)} className="font-semibold underline underline-offset-4">Try again</button>
+                  </div>
+                ) : histLoading ? (
                   <HistoryTableSkeleton />
                 ) : histPageRows.length ? (
                   <>
@@ -771,15 +791,10 @@ export default function Dashboard() {
           )}
         </AnimatePresence>
 
-        {error && (
-          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}
-            className="rounded-2xl bg-red-500/10 border border-red-500/20 px-5 py-4 text-sm text-red-400">
-            {error}
-          </motion.div>
-        )}
       </motion.main>
 
       <StartInterviewModal isOpen={showModal} onClose={() => setShowModal(false)} />
     </div>
+    </WorkspaceShell>
   );
 }

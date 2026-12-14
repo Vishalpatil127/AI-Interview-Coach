@@ -24,10 +24,10 @@ export const AuthProvider = ({ children }) => {
     }
   }, [user]);
 
-  const login = ({ token: authToken, user: authUser }) => {
+  const login = ({ token: authToken, user: authUser, redirect = true }) => {
     setToken(authToken);
     setUser(authUser || null);
-    navigate('/dashboard');
+    if (redirect) navigate('/dashboard');
   };
 
   const logout = () => {
