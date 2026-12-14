@@ -8,8 +8,9 @@ const MAX_RAW_TEXT_LENGTH = 15_000;
 const MIN_RAW_TEXT_LENGTH = 50;
 /* ── Local regex fallback ─────────────────────────────────────────────────── */
 const rolePattern  = /\b(?:Senior|Lead|Manager|Engineer|Developer|Architect|Product)\b[^\n\r]*/gi;
+const skillPattern = /\b(?:JavaScript|TypeScript|Python|Java|Go|Rust|Ruby|PHP|SQL|HTML|CSS|React|Angular|Vue|Node\.js|Express|Django|Flask|Spring|AWS|Azure|GCP|Docker|Kubernetes|Git)\b|C\+\+|C#/gi;
 
-function extractResumeData(rawText) {
+export function extractResumeData(rawText) {
   const skills = Array.from(new Set((rawText.match(skillPattern) || []).map((s) => s.trim())));
 
   let experienceLevel = 'Mid-level';
@@ -33,7 +34,15 @@ function extractResumeData(rawText) {
 
 /* ── Controllers ──────────────────────────────────────────────────────────── */
 
-export const uploadResume = async (req, res) => {
+export const uploadResume = async (req, res, next) => {
+  try {
+    return await processResumeUpload(req, res);
+  } catch (error) {
+    return next(error);
+  }
+};
+
+async function processResumeUpload(req, res) {
   // req.file is guaranteed by validatePdfBuffer middleware to exist and be a valid PDF
   const buffer = req.file.buffer;
 

@@ -42,6 +42,8 @@ export default function Register() {
     if (!validateEmail(form.email))             { setError('Please enter a valid email address.'); return; }
     if (form.password !== form.confirmPassword) { setError('Passwords do not match.'); return; }
     if (form.password.length < 8)               { setError('Password must be at least 8 characters.'); return; }
+    if (!/[A-Z]/.test(form.password))            { setError('Password must contain at least one uppercase letter.'); return; }
+    if (!/[0-9]/.test(form.password))             { setError('Password must contain at least one number.'); return; }
 
     setLoading(true);
     try {
@@ -49,8 +51,12 @@ export default function Register() {
       const text = await res.text();
       let data;
       try { data = text ? JSON.parse(text) : {}; } catch { data = { message: text || res.statusText }; }
-      if (!res.ok) throw new Error(data.message || 'Registration failed');
-      login({ token: data.token, user: data.user || { name: form.name, email: form.email } });
+      if (!res.ok) {
+        const details = Array.isArray(data.details) ? data.details.join(' ') : '';
+        throw new Error(data.message || details || data.error || 'Registration failed');
+      }
+      const result = data.data || data;
+      login({ token: result.token, user: result.user || { name: form.name, email: form.email } });
       toast.success('Account created! 🎉', 'Welcome to Interview Coach.');
     } catch (err) {
       setError(err.message);
@@ -75,7 +81,7 @@ export default function Register() {
   const fields = [
     { name: 'name',            type: 'text',     placeholder: 'Jane Doe',            label: 'Full Name' },
     { name: 'email',           type: 'email',    placeholder: 'you@example.com',     label: 'Email' },
-    { name: 'password',        type: 'password', placeholder: 'Min. 8 characters',   label: 'Password' },
+    { name: 'password',        type: 'password', placeholder: '8+ chars, uppercase & number', label: 'Password' },
     { name: 'confirmPassword', type: 'password', placeholder: 'Confirm your password',label: 'Confirm Password' },
   ];
 

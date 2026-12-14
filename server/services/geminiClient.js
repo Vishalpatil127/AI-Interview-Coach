@@ -7,7 +7,7 @@
  *
  * Environment variables:
  *   GEMINI_API_KEY   — required for real AI calls (also accepts GENAI_API_KEY as fallback)
- *   GEMINI_MODEL     — optional, defaults to 'gemini-2.0-flash'
+ *   GEMINI_MODEL     — optional, defaults to 'gemini-3.8-flash'
  */
 
 import { GoogleGenAI, ApiError } from '@google/genai';
@@ -17,7 +17,7 @@ const log = childLogger('geminiClient');
 
 // Accept both names — GEMINI_API_KEY is the canonical one going forward
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY || process.env.GENAI_API_KEY || '';
-const GEMINI_MODEL   = process.env.GEMINI_MODEL   || process.env.GENAI_MODEL   || 'gemini-2.0-flash';
+const GEMINI_MODEL   = process.env.GEMINI_MODEL   || process.env.GENAI_MODEL   || 'gemini-3.8-flash';
 
 // Retry configuration
 const MAX_RETRIES       = 2;

@@ -45,8 +45,15 @@ export default function ResumeUpload({ onContinue }) {
       const formData = new FormData();
       formData.append('resume', file);
       const res  = await fetch('/api/resume/upload', { method: 'POST', headers: { Authorization: token ? `Bearer ${token}` : undefined }, body: formData });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.message || 'Upload failed.');
+      const text = await res.text();
+      let data;
+      try {
+        data = text ? JSON.parse(text) : {};
+      } catch {
+        throw new Error('The server returned an invalid response while uploading. Please try again.');
+      }
+      if (!res.ok) throw new Error(data.message || data.error || 'Upload failed.');
+      if (!data.parsedData) throw new Error('The server returned no parsed resume data. Please try again.');
       setProfile(parseResumeData(data.parsedData || {}));
     } catch (err) {
       setError(err.message || 'Unexpected upload error.');
