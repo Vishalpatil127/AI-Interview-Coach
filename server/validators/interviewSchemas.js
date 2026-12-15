@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-const EXPERIENCE_LEVELS = ['Junior', 'Mid-level', 'Senior', 'Lead'];
+const EXPERIENCE_LEVELS = ['Fresher', 'Junior', 'Mid-level', 'Senior', 'Lead'];
 const DIFFICULTIES      = ['easy', 'medium', 'hard'];
 
 export const GenerateInterviewSchema = z.object({
@@ -20,4 +20,9 @@ export const SubmitInterviewSchema = z.object({
       answerText:    z.string().max(5000).optional(),
     })
   ).min(1, 'userAnswers must not be empty'),
+}).strict();
+
+export const AnswerAIMockTurnSchema = z.object({
+  questionId: z.union([z.string().min(1), z.number()]),
+  answerText: z.string().max(5000),
 }).strict();

@@ -9,23 +9,76 @@ const MIN_RAW_TEXT_LENGTH = 50;
 /* ── Local regex fallback ─────────────────────────────────────────────────── */
 const rolePattern  = /\b(?:Senior|Lead|Manager|Engineer|Developer|Architect|Product)\b[^\n\r]*/gi;
 const skillPattern = /\b(?:JavaScript|TypeScript|Python|Java|Go|Rust|Ruby|PHP|SQL|HTML|CSS|React|Angular|Vue|Node\.js|Express|Django|Flask|Spring|AWS|Azure|GCP|Docker|Kubernetes|Git)\b|C\+\+|C#/gi;
+const skillGroups = {
+  programmingLanguages: /\b(?:JavaScript|TypeScript|Python|Java|Go|Rust|Ruby|PHP|C\+\+|C#|Kotlin|Swift|Scala|R)\b/gi,
+  frameworks: /\b(?:React(?:\.js)?|Angular|Vue(?:\.js)?|Node\.js|Express(?:\.js)?|Django|Flask|Spring(?:\s+Boot)?|Next\.js|NestJS|FastAPI|\.NET|Laravel|Rails)\b/gi,
+  databases: /\b(?:MySQL|PostgreSQL|MongoDB|Redis|SQLite|Oracle|SQL Server|DynamoDB|Cassandra|Firebase)\b/gi,
+  tools: /\b(?:Git|Docker|Kubernetes|AWS|Azure|GCP|Jenkins|Terraform|Linux|Postman|Jira|Figma)\b/gi,
+};
+
+function uniqueMatches(text, pattern) {
+  return [...new Set((text.match(pattern) || []).map((value) => value.trim()))];
+}
+
+function extractSection(text, headingPattern) {
+  const match = text.match(headingPattern);
+  if (!match || match.index === undefined) return [];
+  const content = text.slice(match.index + match[0].length).split(/\n\s*(?:[A-Z][A-Z &/]{2,}|(?:projects?|education|certifications?|skills|experience|internships?)\s*[:\-])/i)[0];
+  return content.split(/\r?\n/).map((line) => line.replace(/^[\s•*-\d.]+/, '').trim()).filter((line) => line.length > 3).slice(0, 8);
+}
 
 export function extractResumeData(rawText) {
-  const skills = Array.from(new Set((rawText.match(skillPattern) || []).map((s) => s.trim())));
+  const programmingLanguages = uniqueMatches(rawText, skillGroups.programmingLanguages);
+  const frameworks = uniqueMatches(rawText, skillGroups.frameworks);
+  const databases = uniqueMatches(rawText, skillGroups.databases);
+  const tools = uniqueMatches(rawText, skillGroups.tools);
+  const skills = [...new Set([...uniqueMatches(rawText, skillPattern), ...programmingLanguages, ...frameworks, ...databases, ...tools])];
 
-  let experienceLevel = 'Mid-level';
+  let experienceLevel = 'Fresher';
   const lower = rawText.toLowerCase();
-  if (lower.includes('junior') || lower.includes('entry level') || lower.includes('jr.')) {
+  if (lower.includes('lead')) {
+    experienceLevel = 'Lead';
+  } else if (lower.includes('senior') || lower.includes('sr.')) {
+    experienceLevel = 'Senior';
+  } else if (/\b(?:junior|entry[- ]level|jr\.)\b/i.test(rawText)) {
     experienceLevel = 'Junior';
-  } else if (lower.includes('senior') || lower.includes('sr.') || lower.includes('lead')) {
-    experienceLevel = lower.includes('lead') ? 'Lead' : 'Senior';
+  } else if (/\b(?:mid[- ]level|intermediate)\b/i.test(rawText)) {
+    experienceLevel = 'Mid-level';
+  } else if (/\b(?:years? of experience|years? experience)\b/i.test(rawText)) {
+    const years = Number(rawText.match(/(\d+)\+?\s+years?\s+(?:of\s+)?experience/i)?.[1] || 0);
+    experienceLevel = years >= 7 ? 'Senior' : years >= 3 ? 'Mid-level' : 'Junior';
   }
 
   const pastRoles = Array.from(new Set((rawText.match(rolePattern) || []).map((r) => r.trim()))).slice(0, 5);
+  const inlineProjectLines = rawText.split(/\r?\n/).map((line) => line.trim())
+    .filter((line) => /^(?:project|projects)\s*[:\-]\s*\S/i.test(line))
+    .slice(0, 8);
+  const projectLines = inlineProjectLines.length
+    ? inlineProjectLines
+    : extractSection(rawText, /\bprojects?\b[ \t]*[:\-]?/i).slice(0, 8);
+  const projects = projectLines.map((line) => {
+    const description = line.replace(/^(?:project|projects)\s*[:\-]\s*/i, '').trim();
+    return {
+      name: description.split(/[:|–—-]/)[0].trim(),
+      description,
+      technologies: uniqueMatches(description, skillPattern),
+      contributions: [],
+    };
+  }).filter((project) => project.name);
   const summary   = rawText.split(/\n{2,}|\.\s+/).slice(0, 2).join('. ').trim();
 
   return {
     skills,
+    programmingLanguages,
+    frameworks,
+    databases,
+    tools,
+    projects,
+    workExperience: extractSection(rawText, /\b(?:work experience|professional experience|employment history)\b[ \t]*[:\-]?/i),
+    internships: extractSection(rawText, /\binternships?\b[ \t]*[:\-]?/i),
+    certifications: extractSection(rawText, /\bcertifications?\b[ \t]*[:\-]?/i),
+    education: extractSection(rawText, /\beducation\b[ \t]*[:\-]?/i),
+    areasOfSpecialization: [],
     experienceLevel,
     pastRoles,
     summary: summary.length ? summary : 'Parsed resume summary unavailable.',
@@ -79,19 +132,45 @@ async function processResumeUpload(req, res) {
   if (isGeminiConfigured) {
     try {
       parsedData = await generateJSON({
-        prompt: `Parse this resume text and extract structured data:\n\n${truncatedText}`,
+        prompt: `Extract structured candidate information from this resume. Use only explicit evidence in the text. Do not invent project names, technologies, employers, dates, responsibilities, credentials, or education. For each project, capture its name, a concise description, explicitly listed technologies, and explicit candidate contributions. Keep work experience, internships, certifications, education, and specialization separate. Combine all technical categories into skills as well.
+
+Resume text:
+${truncatedText}`,
         responseSchema: {
           type: 'object',
           properties: {
             skills:          { type: 'array', items: { type: 'string' } },
-            experienceLevel: { type: 'string', enum: ['Junior', 'Mid-level', 'Senior', 'Lead'] },
+            programmingLanguages: { type: 'array', items: { type: 'string' } },
+            frameworks: { type: 'array', items: { type: 'string' } },
+            databases: { type: 'array', items: { type: 'string' } },
+            tools: { type: 'array', items: { type: 'string' } },
+            projects: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  name: { type: 'string' },
+                  description: { type: 'string' },
+                  technologies: { type: 'array', items: { type: 'string' } },
+                  contributions: { type: 'array', items: { type: 'string' } },
+                },
+                required: ['name', 'description', 'technologies', 'contributions'],
+              },
+            },
+            workExperience: { type: 'array', items: { type: 'string' } },
+            internships: { type: 'array', items: { type: 'string' } },
+            certifications: { type: 'array', items: { type: 'string' } },
+            education: { type: 'array', items: { type: 'string' } },
+            areasOfSpecialization: { type: 'array', items: { type: 'string' } },
+            experienceLevel: { type: 'string', enum: ['Fresher', 'Junior', 'Mid-level', 'Senior', 'Lead'] },
             pastRoles:       { type: 'array', items: { type: 'string' } },
             summary:         { type: 'string' },
           },
-          required: ['skills', 'experienceLevel', 'pastRoles', 'summary'],
+          required: ['skills', 'programmingLanguages', 'frameworks', 'databases', 'tools', 'projects', 'workExperience', 'internships', 'certifications', 'education', 'areasOfSpecialization', 'experienceLevel', 'pastRoles', 'summary'],
         },
         context: 'Resume parsing',
-        validate: (d) => d && Array.isArray(d.skills) && typeof d.experienceLevel === 'string',
+        validate: (d) => d && Array.isArray(d.skills) && Array.isArray(d.projects) &&
+          ['Fresher', 'Junior', 'Mid-level', 'Senior', 'Lead'].includes(d.experienceLevel),
       });
     } catch (aiErr) {
       console.warn(`[resumeController] Gemini parsing failed, using local fallback: ${aiErr.message}`);

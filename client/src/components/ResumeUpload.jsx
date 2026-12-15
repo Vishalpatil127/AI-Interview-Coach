@@ -7,6 +7,7 @@ const parseResumeData = (data) => ({
   skills:          Array.isArray(data.skills) ? data.skills : [],
   experienceLevel: data.experienceLevel || 'Unknown',
   pastRoles:       Array.isArray(data.pastRoles) ? data.pastRoles : [],
+  projects:        Array.isArray(data.projects) ? data.projects : [],
   summary:         data.summary || '',
 });
 
@@ -157,6 +158,21 @@ export default function ResumeUpload({ onContinue }) {
                 }
               </div>
             </div>
+
+            {profile.projects.length > 0 && (
+              <div className="rounded-2xl border border-white/8 p-5" style={{ background: 'rgba(255,255,255,0.03)' }}>
+                <p className="mb-3 text-xs font-semibold uppercase tracking-widest text-slate-400">Projects Detected</p>
+                <ul className="space-y-3">
+                  {profile.projects.map((project, index) => (
+                    <li key={`${project.name || 'project'}-${index}`} className="rounded-xl border border-white/6 px-3 py-3" style={{ background: 'rgba(255,255,255,0.04)' }}>
+                      <p className="text-sm font-medium text-white">{project.name || 'Resume project'}</p>
+                      {project.description && <p className="mt-1 text-xs leading-relaxed text-slate-400">{project.description}</p>}
+                      {project.technologies?.length > 0 && <p className="mt-2 text-xs text-indigo-300">{project.technologies.join(' · ')}</p>}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
 
             {/* Past roles + summary grid */}
             <div className="grid gap-4 sm:grid-cols-2">

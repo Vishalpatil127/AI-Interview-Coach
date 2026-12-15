@@ -7,7 +7,7 @@
  *
  * Environment variables:
  *   GEMINI_API_KEY   — required for real AI calls (also accepts GENAI_API_KEY as fallback)
- *   GEMINI_MODEL     — optional, defaults to 'gemini-3.8-flash'
+ *   GEMINI_MODEL     — optional, defaults to 'gemini-3.5-flash-lite'
  */
 
 import { GoogleGenAI, ApiError } from '@google/genai';
@@ -17,7 +17,7 @@ const log = childLogger('geminiClient');
 
 // Accept both names — GEMINI_API_KEY is the canonical one going forward
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY || process.env.GENAI_API_KEY || '';
-const GEMINI_MODEL   = process.env.GEMINI_MODEL   || process.env.GENAI_MODEL   || 'gemini-3.8-flash';
+const GEMINI_MODEL   = process.env.GEMINI_MODEL   || process.env.GENAI_MODEL   || 'gemini-3.5-flash-lite';
 
 // Retry configuration
 const MAX_RETRIES       = 2;
@@ -41,7 +41,7 @@ export const genai = isGeminiConfigured
 if (isGeminiConfigured) {
   log.info({ model: GEMINI_MODEL }, 'Gemini SDK initialized');
 } else {
-  log.warn('GEMINI_API_KEY not set — AI features will use fallback data');
+  log.warn('GEMINI_API_KEY not set — Gemini-backed generation and evaluation are unavailable');
 }
 
 /**
@@ -88,14 +88,16 @@ export async function generateJSON({ prompt, responseSchema, validate, model, co
         config: {
           responseMimeType: 'application/json',
           responseSchema,
-          temperature: 0.4,   // slight creativity while keeping structure consistent
+          temperature: 0.7,   // enough variety across sessions while keeping structured output
         },
       });
 
       const response = await Promise.race([callPromise, timeoutPromise]);
 
       // ── Extract text from response ──────────────────────────────────────
-      const rawText = response.text();
+      const rawText = typeof response.text === 'function'
+        ? response.text()
+        : (typeof response.text === 'string' ? response.text : '');
 
       if (!rawText || !rawText.trim()) {
         throw new Error(`[${context}] Gemini returned an empty response`);

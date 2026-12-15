@@ -1,6 +1,7 @@
 import InterviewSession from '../models/InterviewSession.js';
-import Resume from '../models/Resume.js';
-import { generateJSON, isGeminiConfigured, GEMINI_MODEL } from '../services/geminiClient.js';
+import { isGeminiConfigured, GEMINI_MODEL } from '../services/geminiClient.js';
+import { generateQuestionsForUser } from '../services/ai/questionGenerationService.js';
+import { generateInterviewerTurn } from '../services/ai/interviewConversationService.js';
 import { evaluateAllOpenEndedAnswers } from '../services/interviewEvaluationService.js';
 import { analyzeInterviewPerformance, unavailablePerformanceAnalysis } from '../services/performanceAnalysisService.js';
 import { getDashboardAnalytics } from '../services/analyticsService.js';
@@ -15,120 +16,26 @@ console.log(`[interviewController] Gemini configured: ${isGeminiConfigured} | mo
  * sending to the browser during an ACTIVE (not yet submitted) session.
  * This is the single source of truth for what the client is allowed to see.
  *
- * Safe fields returned:  id, type, question, choices
- * Hidden fields:         correctAnswer, expectedKeyPoints
+ * Safe fields returned:  question text and display metadata
+ * Hidden fields:         correctAnswer, expectedKeyPoints, interviewerResponse
  */
 function sanitizeQuestionsForClient(questions = []) {
-  return questions.map(({ id, type, question, choices }) => ({
+  return questions.map(({ id, questionId, type, question, choices, options, category, topic, difficulty, relatedSkill, questionType, isFollowUp, parentQuestionId }) => ({
     id,
+    questionId,
     type,
     question,
-    choices: Array.isArray(choices) ? choices : [],
+    choices: Array.isArray(choices) ? choices : (Array.isArray(options) ? options : []),
+    category,
+    topic,
+    difficulty,
+    relatedSkill,
+    questionType,
+    isFollowUp: Boolean(isFollowUp),
+    parentQuestionId: parentQuestionId ?? null,
     // correctAnswer  — intentionally omitted
     // expectedKeyPoints — intentionally omitted
   }));
-}
-
-// Helper to build a simple fallback set of MCQ questions locally
-function buildFallbackQuestions(jobTitle, experienceLevel, skills = []) {
-  const role = jobTitle || 'software engineering';
-  const cleanRole = role.trim();
-  const levelLabel = experienceLevel ? `${experienceLevel} ` : '';
-  const primarySkill = skills[0] || 'technical';
-
-  const questionTemplates = [
-    {
-      question: `What is the most important responsibility of a ${levelLabel}${cleanRole} when collaborating with other teams?`,
-      answer: 'Clearly communicating requirements and dependencies',
-      distractors: [
-        'Implementing only the code that was requested',
-        'Avoiding all feedback until the end of the project',
-        'Delegating the final review to another team',
-      ],
-    },
-    {
-      question: `Which activity is most valuable for a ${cleanRole} to improve production code quality?`,
-      answer: 'Writing automated tests and reviewing pull requests',
-      distractors: ['Waiting until the final sprint to test', 'Only testing in production', 'Ignoring team code standards'],
-    },
-    {
-      question: `For a ${cleanRole}, which task best demonstrates strong role ownership?`,
-      answer: 'Taking responsibility for delivery and quality of a complete feature',
-      distractors: ['Completing only the assigned tickets', 'Handing off unclear requirements', 'Avoiding cross-functional discussions'],
-    },
-    {
-      question: `Which measure best helps a ${cleanRole} reduce deployment risk?`,
-      answer: 'Using automated testing and incremental deployments',
-      distractors: ['Releasing all changes at once', 'Skipping regression tests', 'Delivering only when there is no deadline'],
-    },
-    {
-      question: `If a ${cleanRole} must choose a priority, what should come first?`,
-      answer: 'Customer needs and business impact',
-      distractors: ['Personal preference for technology', 'Completing features as quickly as possible', 'Avoiding any technical debt'],
-    },
-    {
-      question: `Which approach best suits a ${cleanRole} working on a complex product?`,
-      answer: 'Breaking the work into small, testable increments',
-      distractors: ['Trying to build the whole system at once', 'Delivering the minimum without validation', 'Changing requirements daily without review'],
-    },
-    {
-      question: `What should a ${cleanRole} do first when requirements are unclear?`,
-      answer: 'Ask stakeholders clarifying questions and confirm the expected result',
-      distractors: ['Start coding immediately', 'Wait for someone else to decide', 'Implement the first idea that comes to mind'],
-    },
-    {
-      question: `As a ${cleanRole}, which behavior best indicates effective communication?`,
-      answer: 'Sharing updates and asking for feedback regularly',
-      distractors: ['Working in isolation until completion', 'Only speaking when there is a problem', 'Assuming everyone understands the plan'],
-    },
-    {
-      question: `Which practice best helps a ${cleanRole} manage changing priorities?`,
-      answer: 'Reviewing goals with stakeholders and updating work plans',
-      distractors: ['Ignoring changes until the end', 'Keeping the original plan unchanged', 'Focusing only on personal tasks'],
-    },
-    {
-      question: `What is the best way for a ${cleanRole} to ensure technical decisions support the product?`,
-      answer: 'Aligning architecture choices with user needs and scale requirements',
-      distractors: ['Choosing the newest technology available', 'Ignoring business constraints', 'Building a complex solution without validation'],
-    },
-    {
-      question: `Which of these is most important for a ${cleanRole} during peer review?`,
-      answer: 'Providing clear, constructive feedback and asking questions',
-      distractors: ['Only approving reviews quickly', 'Criticizing without suggestions', 'Refusing to review unfamiliar code'],
-    },
-    {
-      question: `For a ${cleanRole}, what does a successful release process include?`,
-      answer: 'Testing, monitoring, and a rollback plan',
-      distractors: ['Deploying without validation', 'Relying on manual checks only', 'Ignoring post-release issues'],
-    },
-    {
-      question: `When planning work, which factor should a ${cleanRole} consider first?`,
-      answer: 'The highest-value impact for users and the product',
-      distractors: ['The easiest tasks first', 'Only personal learning goals', 'The least risky work regardless of impact'],
-    },
-    {
-      question: `Which tool is most useful for a ${cleanRole} to track progress and blockers?`,
-      answer: 'A shared task board with clear status updates',
-      distractors: ['A personal notebook only', 'Skipping updates until the end of the sprint', 'Communicating only by email'],
-    },
-    {
-      question: `What is the best way for a ${cleanRole} to improve future work after a project?`,
-      answer: 'Review lessons learned and update team practices',
-      distractors: ['Blaming others for failures', 'Continuing the same approach without review', 'Avoiding discussion of problems'],
-    },
-  ];
-
-  return questionTemplates.map((template, index) => {
-    const choices = [template.answer, ...template.distractors].sort(() => Math.random() - 0.5);
-    return {
-      id: index + 1,
-      type: 'mcq',
-      question: template.question,
-      choices,
-      correctAnswer: choices.findIndex((choice) => choice === template.answer),
-      expectedKeyPoints: [],   // never expose answer hints via key points
-    };
-  });
 }
 
 export const generateInterview = async (req, res) => {
@@ -137,57 +44,13 @@ export const generateInterview = async (req, res) => {
     if (!jobTitle) return res.status(400).json({ message: 'jobTitle is required' });
 
     const userId = req.user?.id;
-    const resume = await Resume.findOne({ userId }).sort({ createdAt: -1 }).lean();
-    const skills = (resume?.parsedData?.skills) || [];
-
-    const difficultyGuide = {
-      easy:   'Focus on fundamental concepts, definitions, and straightforward scenarios suitable for beginners.',
-      medium: 'Focus on real-world application, moderate complexity, and practical problem-solving.',
-      hard:   'Focus on advanced concepts, edge cases, tricky scenarios, and deep technical knowledge.',
-    };
-
-    const jsonSchema = {
-      type: 'array',
-      minItems: 15,
-      maxItems: 15,
-      items: {
-        type: 'object',
-        properties: {
-          id: { type: 'integer' },
-          type: { type: 'string', enum: ['mcq'] },
-          question: { type: 'string' },
-          choices: { type: 'array', items: { type: 'string' }, minItems: 4, maxItems: 4 },
-          correctAnswer: { type: 'integer' },
-          expectedKeyPoints: { type: 'array', items: { type: 'string' } },
-        },
-        required: ['id', 'type', 'question', 'choices', 'correctAnswer', 'expectedKeyPoints'],
-      },
-    };
-
-    const systemPrompt = `You are a Senior Technical Interview Designer. Generate exactly 15 MCQ interview questions for the role: ${jobTitle}. Candidate skills: ${skills.join(', ') || 'none provided'}. Experience level: ${experienceLevel || 'unspecified'}. Difficulty: ${difficulty}. ${difficultyGuide[difficulty] || difficultyGuide.medium} For each question: id (1-15), type 'mcq', question text, exactly 4 choices array, correctAnswer (0-based index of correct choice), expectedKeyPoints array. Questions must be role-specific, concise, and suitable for a timed assessment.`;
-
-    let questions = null;
-
-    if (isGeminiConfigured) {
-      try {
-        questions = await generateJSON({
-          prompt: systemPrompt,
-          responseSchema: jsonSchema,
-          context: 'MCQ generation',
-          validate: (data) => Array.isArray(data) && data.length === 15 &&
-            data.every((q) => q.id && q.question && Array.isArray(q.choices) && q.choices.length === 4 && typeof q.correctAnswer === 'number'),
-        });
-        console.log(`[interviewController] Gemini MCQ generation succeeded for "${jobTitle}"`);
-      } catch (err) {
-        console.warn(`[interviewController] Gemini MCQ generation failed, using fallback: ${err.message}`);
-        questions = null;
-      }
-    }
-
-    if (!questions) {
-      console.log('[interviewController] Using fallback MCQ questions');
-      questions = buildFallbackQuestions(jobTitle, experienceLevel, skills);
-    }
+    const { questions } = await generateQuestionsForUser({
+      userId,
+      jobTitle,
+      experienceLevel,
+      difficulty,
+      sessionType: 'mcq',
+    });
 
     const sessionDoc = await InterviewSession.create({
       userId,
@@ -207,7 +70,7 @@ export const generateInterview = async (req, res) => {
     });
   } catch (error) {
     console.error('Failed to generate interview session', error);
-    return res.status(500).json({ message: 'Failed to generate interview session' });
+    return res.status(503).json({ message: 'We could not generate a valid personalized interview right now. Please try again.' });
   }
 };
 
@@ -426,41 +289,6 @@ export const getInterviewHistory = async (req, res) => {
 };
 
 // ─── AI MOCK INTERVIEW ───────────────────────────────────────────────────────
-// Generates open-ended questions (no choices) for a conversational AI interview.
-
-function buildFallbackOpenQuestions(jobTitle, experienceLevel, skills = []) {
-  const role  = (jobTitle || 'software engineer').trim();
-  const level = experienceLevel ? `${experienceLevel} ` : '';
-
-  const templates = [
-    `Tell me about yourself and why you're interested in a ${level}${role} role.`,
-    `Describe the most challenging project you've worked on as a ${role}. What was your contribution?`,
-    `How do you stay up to date with new technologies relevant to ${role} work?`,
-    `Walk me through how you would debug a critical production issue in your area of expertise.`,
-    `Give an example of a time you disagreed with a technical decision. How did you handle it?`,
-    `How do you approach estimating the complexity and time required for a new feature?`,
-    `Describe a situation where you had to learn something quickly to complete a task.`,
-    `How do you ensure the quality and reliability of the code you write?`,
-    `Tell me about a time you improved a process or workflow in your team.`,
-    `How do you prioritize tasks when you have multiple competing deadlines?`,
-    skills.length
-      ? `We see ${skills.slice(0, 2).join(' and ')} in your background. How have you applied these in a real project?`
-      : `What technical skills are you most proud of and how have you applied them professionally?`,
-    `Describe your experience working in cross-functional teams. How do you communicate progress and blockers?`,
-    `Tell me about a time a project didn't go as planned. What did you learn from it?`,
-    `Where do you see yourself growing as a ${role} in the next two years?`,
-    `Do you have any questions for us about the role or team?`,
-  ];
-
-  return templates.map((question, index) => ({
-    id: index + 1,
-    type: 'open-ended',
-    question,
-    choices: [],
-    correctAnswer: null,
-    expectedKeyPoints: [],
-  }));
-}
 
 export const generateAIMockInterview = async (req, res) => {
   try {
@@ -468,56 +296,13 @@ export const generateAIMockInterview = async (req, res) => {
     if (!jobTitle) return res.status(400).json({ message: 'jobTitle is required' });
 
     const userId = req.user?.id;
-    const resume = await Resume.findOne({ userId }).sort({ createdAt: -1 }).lean();
-    const skills = resume?.parsedData?.skills || [];
-
-    const difficultyGuide = {
-      easy:   'Ask foundational and introductory questions suitable for beginners or juniors.',
-      medium: 'Ask practical, scenario-based questions that test real-world experience.',
-      hard:   'Ask advanced, nuanced questions that challenge depth of knowledge and problem-solving.',
-    };
-    const level = experienceLevel ? `${experienceLevel} ` : '';
-
-    const jsonSchema = {
-      type: 'array',
-      minItems: 15,
-      maxItems: 15,
-      items: {
-        type: 'object',
-        properties: {
-          id:                { type: 'integer' },
-          type:              { type: 'string', enum: ['open-ended'] },
-          question:          { type: 'string' },
-          expectedKeyPoints: { type: 'array', items: { type: 'string' } },
-        },
-        required: ['id', 'type', 'question', 'expectedKeyPoints'],
-      },
-    };
-
-    const systemPrompt = `You are a Senior Technical Interviewer conducting a realistic mock interview. Generate exactly 15 open-ended interview questions for a ${level}${jobTitle} candidate${skills.length ? ` with skills in ${skills.slice(0, 5).join(', ')}` : ''}. Difficulty: ${difficulty}. ${difficultyGuide[difficulty] || difficultyGuide.medium} Questions should be conversational, behavioural and technical — similar to a real interview. Each question must have a list of 2-4 expectedKeyPoints a strong answer would cover. Return ONLY valid JSON matching the schema.`;
-
-    let questions = null;
-
-    if (isGeminiConfigured) {
-      try {
-        questions = await generateJSON({
-          prompt: systemPrompt,
-          responseSchema: jsonSchema,
-          context: 'AI mock generation',
-          validate: (data) => Array.isArray(data) && data.length === 15 &&
-            data.every((q) => q.id && typeof q.question === 'string'),
-        });
-        console.log(`[interviewController] Gemini AI mock generation succeeded for "${jobTitle}"`);
-      } catch (err) {
-        console.warn(`[interviewController] Gemini AI mock failed, using fallback: ${err.message}`);
-        questions = null;
-      }
-    }
-
-    if (!questions) {
-      console.log('[interviewController] Using fallback open-ended questions');
-      questions = buildFallbackOpenQuestions(jobTitle, experienceLevel, skills);
-    }
+    const { questions } = await generateQuestionsForUser({
+      userId,
+      jobTitle,
+      experienceLevel,
+      difficulty,
+      sessionType: 'ai-mock',
+    });
 
     const sessionDoc = await InterviewSession.create({
       userId,
@@ -537,7 +322,89 @@ export const generateAIMockInterview = async (req, res) => {
     });
   } catch (error) {
     console.error('Failed to generate AI mock interview', error);
-    return res.status(500).json({ message: 'Failed to generate AI mock interview' });
+    return res.status(503).json({ message: 'We could not generate a valid personalized interview right now. Please try again.' });
+  }
+};
+
+export const answerAIMockTurn = async (req, res) => {
+  try {
+    const session = req.interviewSession;
+    const { questionId, answerText } = req.body;
+
+    if (session.sessionType !== 'ai-mock') {
+      return res.status(400).json({ message: 'Conversational answers are only available for AI mock interviews.' });
+    }
+    if (session.status !== 'pending') {
+      return res.status(409).json({ message: 'This interview is no longer active.' });
+    }
+
+    const questionIndex = session.questions.findIndex((item) => String(item.id) === String(questionId));
+    const question = session.questions[questionIndex];
+    if (!question) return res.status(404).json({ message: 'Question not found in this interview.' });
+
+    const existingAnswer = session.userAnswers.find((item) => String(item.questionId) === String(questionId));
+    if (existingAnswer) {
+      existingAnswer.answerText = answerText;
+    } else {
+      session.userAnswers.push({
+        questionId: question.id,
+        answerText,
+        selectedIndex: null,
+        selectedAnswer: '',
+      });
+    }
+    await session.save();
+
+    const existingFollowUp = session.questions.find((item) =>
+      item.isFollowUp && String(item.parentQuestionId) === String(questionId));
+    if (question.interviewerResponse && (!question.isFollowUp || existingAnswer)) {
+      return res.json({
+        interviewerResponse: question.interviewerResponse,
+        followUp: existingFollowUp ? sanitizeQuestionsForClient([existingFollowUp])[0] : null,
+      });
+    }
+
+    const followUpCount = session.questions.filter((item) => item.isFollowUp).length;
+    const allowFollowUp = !question.isFollowUp && !existingFollowUp && followUpCount < 5 && answerText.trim().length > 0;
+    const turn = await generateInterviewerTurn({
+      session,
+      question,
+      answerText,
+      allowFollowUp,
+    });
+
+    question.interviewerResponse = turn.interviewerResponse;
+    let followUp = null;
+    if (turn.followUpQuestion) {
+      const followUpId = `followup-${followUpCount + 1}`;
+      const followUpQuestion = {
+        id: followUpId,
+        questionId: followUpId,
+        question: turn.followUpQuestion,
+        type: 'open-ended',
+        questionType: 'open-ended',
+        choices: [],
+        options: [],
+        expectedKeyPoints: turn.followUpExpectedKeyPoints,
+        idealAnswer: turn.followUpIdealAnswer,
+        category: question.category || 'Resume-Based Technical',
+        topic: question.topic || question.relatedSkill || '',
+        difficulty: question.difficulty || session.difficulty,
+        relatedSkill: question.relatedSkill || '',
+        isFollowUp: true,
+        parentQuestionId: question.id,
+      };
+      session.questions.splice(questionIndex + 1, 0, followUpQuestion);
+      followUp = sanitizeQuestionsForClient([followUpQuestion])[0];
+    }
+
+    await session.save();
+    return res.json({ interviewerResponse: turn.interviewerResponse, followUp });
+  } catch (error) {
+    console.error('Failed to process AI mock interview turn', error);
+    return res.status(503).json({
+      message: 'The AI interviewer could not process that answer. Your answer is saved; please retry.',
+    });
   }
 };
 

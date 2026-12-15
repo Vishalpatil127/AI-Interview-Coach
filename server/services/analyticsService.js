@@ -167,6 +167,62 @@ export async function getDashboardAnalytics(userId) {
     { $sort: { count: -1 } },
   ]).allowDiskUse(false);
 
+  const questionSessions = await InterviewSession.find({ userId: userObjectId })
+    .sort({ createdAt: -1 })
+    .limit(100)
+    .select('jobTitle createdAt status questions.id questions.question questions.topic questions.category evaluationResult.evaluations.questionId evaluationResult.evaluations.score evaluationResult.performanceAnalysis.weakTopics')
+    .lean();
+
+  const topicBuckets = new Map();
+  const weakTopicBuckets = new Map();
+  const questionHistory = [];
+  for (const session of questionSessions) {
+    const scores = new Map((session.evaluationResult?.evaluations || []).map((evaluation) => [
+      String(evaluation.questionId),
+      Number(evaluation.score),
+    ]));
+    for (const question of session.questions || []) {
+      const topic = question.topic || question.relatedSkill || question.category;
+      if (topic) {
+        const bucket = topicBuckets.get(topic) || { topic, count: 0, scoreTotal: 0, scoredCount: 0 };
+        bucket.count += 1;
+        const score = scores.get(String(question.id));
+        if (Number.isFinite(score)) {
+          bucket.scoreTotal += score;
+          bucket.scoredCount += 1;
+        }
+        topicBuckets.set(topic, bucket);
+      }
+      if (question.question) {
+        questionHistory.push({
+          question: question.question,
+          topic: topic || '',
+          category: question.category || '',
+          jobTitle: session.jobTitle,
+          createdAt: session.createdAt,
+          status: session.status,
+        });
+      }
+    }
+
+    for (const weak of session.evaluationResult?.performanceAnalysis?.weakTopics || []) {
+      if (!weak?.topic) continue;
+      const bucket = weakTopicBuckets.get(weak.topic) || { topic: weak.topic, count: 0 };
+      bucket.count += 1;
+      weakTopicBuckets.set(weak.topic, bucket);
+    }
+  }
+
+  const topicStats = [...topicBuckets.values()]
+    .map((item) => ({
+      topic: item.topic,
+      count: item.count,
+      avgScore: item.scoredCount ? Number((item.scoreTotal / item.scoredCount).toFixed(1)) : null,
+    }))
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 10);
+  const weakTopics = [...weakTopicBuckets.values()].sort((a, b) => b.count - a.count).slice(0, 8);
+
   /* ── Streak calculation ───────────────────────────────────────────────── */
   // Done in JS after the aggregation since it requires iterating backwards from today.
   // The sessionDates Set from pipeline 1 makes this O(streak_length).
@@ -194,6 +250,9 @@ export async function getDashboardAnalytics(userId) {
       streak:            0,
       scoreOverTime:     [],
       categoryStats:     [],
+      topicStats:        [],
+      weakTopics:        [],
+      questionHistory:   [],
     };
   }
 
@@ -210,5 +269,8 @@ export async function getDashboardAnalytics(userId) {
     streak,
     scoreOverTime:     metricResult.scoreOverTime,
     categoryStats:     categoryRows,
+    topicStats,
+    weakTopics,
+    questionHistory: questionHistory.slice(0, 20),
   };
 }

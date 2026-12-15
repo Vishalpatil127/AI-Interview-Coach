@@ -5,11 +5,22 @@ const { Schema, model } = mongoose;
 const QuestionSchema = new Schema(
   {
     id: { type: Schema.Types.Mixed, required: true },
+    questionId: { type: String, default: '' },
     question: { type: String, required: true },
     type: { type: String, required: true },
     choices: { type: [String], default: [] },
-    correctAnswer: { type: Number, default: 0 },
+    correctAnswer: { type: Number, default: null },
     expectedKeyPoints: { type: [String], default: [] },
+    category: { type: String, default: '' },
+    topic: { type: String, default: '' },
+    difficulty: { type: String, enum: ['easy', 'medium', 'hard'], default: 'medium' },
+    relatedSkill: { type: String, default: '' },
+    questionType: { type: String, default: '' },
+    options: { type: [String], default: [] },
+    idealAnswer: { type: String, default: '' },
+    isFollowUp: { type: Boolean, default: false },
+    parentQuestionId: { type: Schema.Types.Mixed, default: null },
+    interviewerResponse: { type: String, default: '' },
   },
   { _id: false }
 );

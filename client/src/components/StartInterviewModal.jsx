@@ -4,7 +4,7 @@ import { useAuth } from '../context/AuthContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
 import { useNavigate } from 'react-router-dom';
 
-const levels    = ['Junior', 'Mid-level', 'Senior', 'Lead'];
+const levels    = ['Fresher', 'Junior', 'Mid-level', 'Senior', 'Lead'];
 const DIFFICULTIES = [
   { id: 'easy',   label: 'Easy',   color: 'border-emerald-500 bg-emerald-500/15 text-emerald-300', desc: 'Fundamentals & concepts' },
   { id: 'medium', label: 'Medium', color: 'border-amber-500 bg-amber-500/15 text-amber-300',       desc: 'Real-world application' },
@@ -185,7 +185,7 @@ function StartInterviewModal({ isOpen, onClose }) {
               {/* Experience level */}
               <div>
                 <label className="block text-xs font-medium text-slate-400 uppercase tracking-wider mb-2">Experience Level</label>
-                <div role="group" aria-label="Experience level" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                <div role="group" aria-label="Experience level" className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                   {levels.map((lvl) => (
                     <button key={lvl} type="button" aria-pressed={experienceLevel === lvl} onClick={() => setExperienceLevel(lvl)}
                       className={`rounded-2xl border py-2.5 text-sm font-medium transition-all ${experienceLevel === lvl ? 'border-indigo-500 bg-indigo-500/20 text-indigo-300' : 'border-white/10 text-slate-400 hover:border-white/20 hover:text-white'}`}>

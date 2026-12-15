@@ -10,6 +10,8 @@ export default function useSpeechToText({ lang = 'en-US' } = {}) {
   const hasSupport = !!SpeechRecognition;
 
   const recognitionRef = useRef(null);
+  const shouldListenRef = useRef(false);
+  const restartTimerRef = useRef(null);
   const [isListening, setIsListening] = useState(false);
   const [finalTranscript, setFinalTranscript] = useState('');
   const [interimTranscript, setInterimTranscript] = useState('');
@@ -37,31 +39,43 @@ export default function useSpeechToText({ lang = 'en-US' } = {}) {
     setInterimTranscript(interim);
   }, []);
 
-  const handleEnd = useCallback(() => {
-    if (recognitionRef.current) {
-      if (isListening && SpeechRecognition) {
-        setTimeout(() => {
-          try {
-            recognitionRef.current?.start();
-          } catch (e) {
-            // ignore restart failures
-          }
-        }, 200);
-      } else {
-        setIsListening(false);
-      }
+  const handleEnd = useCallback((instance) => {
+    if (!shouldListenRef.current || recognitionRef.current !== instance) {
+      setIsListening(false);
+      return;
     }
-  }, [isListening, SpeechRecognition]);
+
+    restartTimerRef.current = setTimeout(() => {
+      if (!shouldListenRef.current || recognitionRef.current !== instance) return;
+      try {
+        instance.start();
+      } catch {
+        shouldListenRef.current = false;
+        recognitionRef.current = null;
+        setIsListening(false);
+        setSpeechError('Speech recognition stopped unexpectedly. Please restart the microphone or type your answer.');
+      }
+    }, 250);
+  }, []);
 
   const handleError = useCallback((event) => {
     const err = event?.error || event;
-    setSpeechError(typeof err === 'string' ? err : err?.message || 'Speech recognition error');
+    const messages = {
+      'not-allowed': 'Microphone access was denied. Allow microphone access in your browser settings or type your answer.',
+      'service-not-allowed': 'Speech recognition is blocked by this browser. Type your answer instead.',
+      'audio-capture': 'No microphone was found. Connect a microphone or type your answer.',
+      'no-speech': 'No speech was detected. Try again or type your answer.',
+      network: 'Speech recognition is unavailable due to a network issue. Type your answer instead.',
+    };
+    const errorCode = typeof err === 'string' ? err : err?.error;
+    setSpeechError(messages[errorCode] || err?.message || 'Speech recognition failed. Type your answer instead.');
+    shouldListenRef.current = false;
     setIsListening(false);
-    // eslint-disable-next-line no-console
-    console.warn('SpeechRecognition error', err);
   }, []);
 
   const stopListening = useCallback(() => {
+    shouldListenRef.current = false;
+    clearTimeout(restartTimerRef.current);
     const rec = recognitionRef.current;
     if (rec) {
       try {
@@ -69,9 +83,7 @@ export default function useSpeechToText({ lang = 'en-US' } = {}) {
         rec.onend = null;
         rec.onerror = null;
         rec.stop();
-      } catch (e) {
-        // ignore
-      }
+      } catch {}
       recognitionRef.current = null;
     }
     setIsListening(false);
@@ -80,8 +92,8 @@ export default function useSpeechToText({ lang = 'en-US' } = {}) {
   const startListening = useCallback(async () => {
     if (!SpeechRecognition) return;
 
-    // ensure any existing instance is stopped before starting
     stopListening();
+    setSpeechError('');
 
     const instance = new SpeechRecognition();
     instance.lang = lang;
@@ -89,7 +101,7 @@ export default function useSpeechToText({ lang = 'en-US' } = {}) {
     instance.continuous = true;
     instance.maxAlternatives = 1;
     instance.onresult = handleResult;
-    instance.onend = handleEnd;
+    instance.onend = () => handleEnd(instance);
     instance.onerror = handleError;
 
     recognitionRef.current = instance;
@@ -100,25 +112,28 @@ export default function useSpeechToText({ lang = 'en-US' } = {}) {
           const p = await navigator.permissions.query({ name: 'microphone' });
           if (p?.state === 'denied') {
             setSpeechError('Microphone access denied. Please allow microphone permissions and try again.');
-            setIsListening(false);
+            recognitionRef.current = null;
             return;
           }
-        } catch (e) {
-          // ignore permission API failures
-        }
+        } catch {}
       }
 
+      if (recognitionRef.current !== instance) return;
+      shouldListenRef.current = true;
       instance.start();
       setIsListening(true);
     } catch (err) {
-      // eslint-disable-next-line no-console
-      console.warn('SpeechRecognition start failed', err);
+      shouldListenRef.current = false;
+      recognitionRef.current = null;
       setIsListening(false);
+      setSpeechError(err?.message || 'Could not start speech recognition. Check microphone permissions or type your answer.');
     }
   }, [SpeechRecognition, handleResult, handleEnd, handleError, lang, stopListening]);
 
   useEffect(() => {
     return () => {
+      shouldListenRef.current = false;
+      clearTimeout(restartTimerRef.current);
       const rec = recognitionRef.current;
       if (rec) {
         try {
@@ -126,9 +141,7 @@ export default function useSpeechToText({ lang = 'en-US' } = {}) {
           rec.onend = null;
           rec.onerror = null;
           rec.stop();
-        } catch (e) {
-          // ignore
-        }
+        } catch {}
       }
     };
   }, []);

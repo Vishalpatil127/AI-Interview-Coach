@@ -7,6 +7,7 @@ import {
   GenerateInterviewSchema,
   GenerateAIMockSchema,
   SubmitInterviewSchema,
+  AnswerAIMockTurnSchema,
 } from '../validators/interviewSchemas.js';
 import {
   generateInterview,
@@ -16,6 +17,7 @@ import {
   evaluateInterviewSession,
   getInterviewHistory,
   submitAIMockInterview,
+  answerAIMockTurn,
   getAnalytics,
 } from '../controllers/interviewController.js';
 
@@ -26,6 +28,7 @@ router.post('/generate',          authMiddleware, validateBody(GenerateInterview
 router.post('/generate-ai-mock',  authMiddleware, validateBody(GenerateAIMockSchema),    generateAIMockInterview);
 router.get('/history',            authMiddleware, validateQuery(PaginationSchema),       getInterviewHistory);
 router.get('/:id',                authMiddleware, sessionOwnership,                      getInterviewSession);
+router.post('/:sessionId/turn',   authMiddleware, sessionOwnership, validateBody(AnswerAIMockTurnSchema), answerAIMockTurn);
 router.put('/:sessionId/submit',  authMiddleware, sessionOwnership, validateBody(SubmitInterviewSchema), submitInterviewSession);
 router.put('/:sessionId/submit-ai-mock', authMiddleware, sessionOwnership, validateBody(SubmitInterviewSchema), submitAIMockInterview);
 router.post('/:sessionId/evaluate',      authMiddleware, sessionOwnership,               evaluateInterviewSession);

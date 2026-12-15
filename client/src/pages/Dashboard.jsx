@@ -69,6 +69,18 @@ function BarTooltip({ active, payload, label }) {
   );
 }
 
+function TopicTooltip({ active, payload, label }) {
+  if (!active || !payload?.length) return null;
+  const topic = payload[0].payload;
+  return (
+    <div className="rounded-2xl border border-white/10 px-4 py-3 shadow-2xl" style={{ background: 'rgba(15,13,38,0.97)', backdropFilter: 'blur(12px)' }}>
+      <p className="text-xs font-medium text-slate-400">{label}</p>
+      <p className="mt-1 text-sm text-indigo-300">{topic.count} practice question{topic.count === 1 ? '' : 's'}</p>
+      <p className="mt-1 text-xs text-slate-500">{topic.avgScore == null ? 'No scored answers yet' : `Average score: ${topic.avgScore}/10`}</p>
+    </div>
+  );
+}
+
 /* ── Metric card ── */
 function MetricCard({ label, value, icon, gradient, delay = 0 }) {
   return (
@@ -259,6 +271,10 @@ export default function Dashboard() {
       ? { analysis: latestSession.evaluationResult.performanceAnalysis, session: latestSession }
       : null;
   }, [history]);
+
+  const topicStats = analytics?.topicStats || [];
+  const weakTopics = analytics?.weakTopics || [];
+  const questionHistory = analytics?.questionHistory || [];
 
   const trend = useMemo(() => {
     if (scoreValues.length < 2) return null;
@@ -670,6 +686,83 @@ export default function Dashboard() {
                     </p>
                   )}
                 </motion.div>
+              </div>
+
+              <div className="grid gap-6 xl:grid-cols-2">
+                <motion.section variants={cardVariants} aria-labelledby="topic-analytics-heading"
+                  className="rounded-3xl border border-white/8 p-6"
+                  style={{ background: 'rgba(255,255,255,0.03)' }}>
+                  <div className="mb-5">
+                    <h2 id="topic-analytics-heading" className="text-base font-semibold text-white">Question Topic Analytics</h2>
+                    <p className="mt-1 text-xs text-slate-500">Most practiced topics and average performance</p>
+                  </div>
+                  {topicStats.length ? (
+                    <div className="h-64">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <BarChart data={topicStats.slice(0, 8)} layout="vertical" margin={{ top: 4, right: 12, left: 8, bottom: 4 }}>
+                          <CartesianGrid strokeDasharray="2 6" stroke="rgba(255,255,255,0.04)" horizontal={false} />
+                          <XAxis type="number" allowDecimals={false} axisLine={false} tickLine={false}
+                            tick={{ fill: '#475569', fontSize: 10 }} />
+                          <YAxis type="category" dataKey="topic" width={112} axisLine={false} tickLine={false}
+                            tick={{ fill: '#64748b', fontSize: 10 }} />
+                          <Tooltip content={<TopicTooltip />} cursor={{ fill: 'rgba(255,255,255,0.03)' }} />
+                          <Bar dataKey="count" name="Practiced" fill="#818cf8" radius={[0, 6, 6, 0]} maxBarSize={24} />
+                        </BarChart>
+                      </ResponsiveContainer>
+                    </div>
+                  ) : (
+                    <p className="rounded-2xl border border-white/6 p-4 text-sm text-slate-500">Topic analytics will appear after your next personalized interview.</p>
+                  )}
+                  {topicStats.some((item) => item.avgScore != null) && (
+                    <ul className="mt-4 grid gap-2 border-t border-white/6 pt-4 sm:grid-cols-2">
+                      {topicStats.filter((item) => item.avgScore != null).slice(0, 4).map((item) => (
+                        <li key={item.topic} className="flex items-center justify-between gap-3 rounded-xl bg-white/[0.03] px-3 py-2 text-xs">
+                          <span className="truncate text-slate-300">{item.topic}</span>
+                          <span className={item.avgScore >= 7 ? 'shrink-0 text-emerald-300' : 'shrink-0 text-amber-300'}>{item.avgScore}/10</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {weakTopics.length > 0 && (
+                    <div className="mt-4 border-t border-white/6 pt-4">
+                      <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-amber-400">Topics to strengthen</p>
+                      <div className="flex flex-wrap gap-2">
+                        {weakTopics.slice(0, 5).map((item) => (
+                          <span key={item.topic} className="rounded-full border border-amber-500/20 bg-amber-500/10 px-3 py-1 text-xs text-amber-200">
+                            {item.topic} · {item.count}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </motion.section>
+
+                <motion.section variants={cardVariants} aria-labelledby="question-history-heading"
+                  className="rounded-3xl border border-white/8 p-6"
+                  style={{ background: 'rgba(255,255,255,0.03)' }}>
+                  <div className="mb-5 flex items-center justify-between gap-3">
+                    <div>
+                      <h2 id="question-history-heading" className="text-base font-semibold text-white">Recently Asked Questions</h2>
+                      <p className="mt-1 text-xs text-slate-500">Questions tracked to reduce repetition</p>
+                    </div>
+                    <button type="button" onClick={() => setActiveTab('history')}
+                      className="shrink-0 text-xs font-medium text-indigo-300 hover:text-indigo-200">Interview history</button>
+                  </div>
+                  {questionHistory.length ? (
+                    <ol className="max-h-72 space-y-3 overflow-y-auto pr-1">
+                      {questionHistory.slice(0, 8).map((item, index) => (
+                        <li key={`${item.createdAt}-${index}`} className="rounded-2xl border border-white/6 p-3">
+                          <p className="text-sm leading-relaxed text-slate-200">{item.question}</p>
+                          <p className="mt-2 text-xs text-slate-500">
+                            {[item.topic, item.jobTitle, item.createdAt ? new Date(item.createdAt).toLocaleDateString() : ''].filter(Boolean).join(' · ')}
+                          </p>
+                        </li>
+                      ))}
+                    </ol>
+                  ) : (
+                    <p className="rounded-2xl border border-white/6 p-4 text-sm text-slate-500">Your generated questions will be listed here.</p>
+                  )}
+                </motion.section>
               </div>
 
               {/* Quick stats */}
