@@ -126,7 +126,7 @@ function ScoreBadge({ score }) {
 }
 
 export default function Dashboard() {
-  const { user, logout, token } = useAuth();
+  const { user, token } = useAuth();
   const [showModal, setShowModal]           = useState(false);
   const [analytics, setAnalytics]           = useState(null);   // server-computed metrics
   const [history, setHistory]               = useState([]);      // used for charts only
@@ -308,7 +308,7 @@ export default function Dashboard() {
         className="sticky top-0 z-30 border-b border-white/6"
         style={{ background: 'rgba(7,6,20,0.85)', backdropFilter: 'blur(20px)' }}
       >
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-4">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-3 py-3 sm:px-6 sm:py-4">
           {/* Logo */}
           <div className="hidden items-center gap-3 sm:flex lg:hidden">
             <div className="h-8 w-8 rounded-xl bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center text-white font-bold text-xs shadow-glow-sm">AI</div>
@@ -316,14 +316,14 @@ export default function Dashboard() {
           </div>
 
           {/* Nav tabs */}
-          <nav aria-label="Dashboard sections" className="flex items-center gap-1 rounded-2xl p-1 border border-white/8" style={{ background: 'rgba(255,255,255,0.04)' }}>
+          <nav aria-label="Dashboard sections" className="flex min-w-0 items-center gap-0.5 rounded-2xl border border-white/8 p-1 sm:gap-1" style={{ background: 'rgba(255,255,255,0.04)' }}>
             {['overview', 'history', 'resume'].map((tab) => (
               <button
                 key={tab}
                 type="button"
                 aria-pressed={activeTab === tab}
                 onClick={() => setActiveTab(tab)}
-                className={`rounded-xl px-4 py-2 text-xs font-medium capitalize transition-all duration-200 ${
+                className={`rounded-xl px-2.5 py-2 text-[11px] font-medium capitalize transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 sm:px-4 sm:text-xs ${
                   activeTab === tab
                     ? 'bg-indigo-600 text-white shadow-glow-sm'
                     : 'text-slate-400 hover:text-white'
@@ -336,16 +336,9 @@ export default function Dashboard() {
 
           {/* Actions */}
           <div className="flex items-center gap-3">
-            <motion.button
-              whileTap={{ scale: 0.97 }}
-              onClick={() => setShowModal(true)}
-              className="btn-primary hidden sm:flex items-center gap-2 rounded-2xl px-5 py-2.5 text-sm font-semibold text-white"
-            >
-              <span>+</span> New Interview
-            </motion.button>
-            <a href="/profile" className="h-9 w-9 rounded-full bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center text-white font-semibold text-sm hover:shadow-glow-sm transition-shadow">
+            <Link to="/profile" aria-label={`Open ${user?.name || 'your'} profile`} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-indigo-500 to-purple-600 text-sm font-semibold text-white transition-shadow hover:shadow-glow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300">
               {user?.name?.[0]?.toUpperCase() || 'U'}
-            </a>
+            </Link>
           </div>
         </div>
       </motion.header>
@@ -365,7 +358,7 @@ export default function Dashboard() {
         )}
 
         {/* ── Hero banner ── */}
-        <motion.div variants={cardVariants} className="relative overflow-hidden rounded-3xl border border-white/8 p-8"
+        <motion.div variants={cardVariants} className="relative overflow-hidden rounded-3xl border border-white/8 p-5 sm:p-8"
           style={{ background: 'linear-gradient(135deg, rgba(99,102,241,0.15) 0%, rgba(139,92,246,0.1) 50%, rgba(6,182,212,0.08) 100%)' }}>
           <div className="absolute inset-0 bg-grid opacity-30" />
           {/* glow blob */}
@@ -407,10 +400,6 @@ export default function Dashboard() {
                 className="btn-primary flex items-center gap-2 rounded-2xl px-6 py-3 text-sm font-semibold text-white">
                 ⚡ Start Interview
               </motion.button>
-              <button onClick={logout}
-                className="rounded-2xl border border-white/10 px-5 py-3 text-sm font-medium text-slate-400 hover:text-white hover:border-white/20 transition-all">
-                Sign out
-              </button>
             </div>
           </div>
         </motion.div>

@@ -29,12 +29,14 @@ export default function InterviewPage() {
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [submitError, setSubmitError] = useState('');
   const [session, setSession] = useState(null);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [answers, setAnswers] = useState([]);
   const [secondsRemaining, setSecondsRemaining] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [history, setHistory] = useState([]);
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     let mounted = true;
@@ -82,7 +84,7 @@ export default function InterviewPage() {
     }
     load();
     return () => { mounted = false; };
-  }, [sessionId, token]);
+  }, [sessionId, token, reloadKey]);
 
   useEffect(() => {
     if (!session || secondsRemaining <= 0) return;
@@ -130,6 +132,7 @@ export default function InterviewPage() {
   const handleSubmit = useCallback(async () => {
     if (!session) return;
     if (submitting) return;
+    setSubmitError('');
     setSubmitting(true);
     try {
       const res = await fetch(`/api/interviews/${sessionId}/submit`, {
@@ -147,7 +150,7 @@ export default function InterviewPage() {
       navigate(`/results/${sessionId}`);
     } catch (err) {
       console.error('Submit error', err);
-      setError(err.message || 'Failed to submit interview');
+      setSubmitError(err.message || 'Failed to submit interview');
       setSubmitting(false);
     }
   }, [answers, navigate, session, sessionId, token, submitting]);
@@ -156,10 +159,14 @@ export default function InterviewPage() {
 
   if (error) {
     return (
-      <div className="min-h-screen bg-slate-50 px-6 py-10 text-slate-900">
-        <div className="mx-auto max-w-4xl rounded-[2rem] border border-rose-200 bg-white p-8 shadow-sm shadow-rose-100">
-          <h2 className="text-2xl font-semibold tracking-tight text-rose-600">Unable to load interview</h2>
-          <p className="mt-4 text-slate-600">{error}</p>
+      <div className="min-h-screen bg-[#070614] px-4 py-10 text-white sm:px-6">
+        <div role="alert" className="mx-auto max-w-2xl rounded-3xl border border-rose-400/20 bg-rose-500/[.06] p-6 sm:p-8">
+          <h2 className="text-2xl font-semibold tracking-tight text-white">Unable to load interview</h2>
+          <p className="mt-3 text-sm leading-6 text-rose-100">{error}</p>
+          <button type="button" onClick={() => setReloadKey((key) => key + 1)}
+            className="mt-5 rounded-xl border border-rose-300/20 px-4 py-2.5 text-sm font-semibold text-rose-100 transition hover:bg-rose-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300">
+            Try again
+          </button>
         </div>
       </div>
     );
@@ -167,10 +174,14 @@ export default function InterviewPage() {
 
   if (!session) {
     return (
-      <div className="min-h-screen bg-slate-50 px-6 py-10 text-slate-900">
-        <div className="mx-auto max-w-4xl rounded-[2rem] border border-slate-200 bg-white p-8 shadow-sm shadow-slate-200">
-          <h2 className="text-2xl font-semibold tracking-tight text-slate-900">Session not found</h2>
-          <p className="mt-4 text-slate-600">The requested interview session could not be loaded.</p>
+      <div className="min-h-screen bg-[#070614] px-4 py-10 text-white sm:px-6">
+        <div className="mx-auto max-w-2xl rounded-3xl border border-white/10 bg-white/[.035] p-6 sm:p-8">
+          <h2 className="text-2xl font-semibold tracking-tight text-white">Session not found</h2>
+          <p className="mt-3 text-sm leading-6 text-slate-400">The requested interview session could not be loaded.</p>
+          <button type="button" onClick={() => navigate('/dashboard')}
+            className="btn-primary mt-5 rounded-xl px-4 py-2.5 text-sm font-semibold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300">
+            Back to dashboard
+          </button>
         </div>
       </div>
     );
@@ -186,41 +197,47 @@ export default function InterviewPage() {
 
   return (
     <motion.div
-      className="min-h-screen bg-slate-50 px-6 py-10 text-slate-900"
+      className="min-h-screen bg-[#070614] bg-grid px-4 py-6 text-white sm:px-6 sm:py-8"
       initial="hidden"
       animate="visible"
       exit="exit"
       variants={pageVariants}
     >
-      <div className="mx-auto w-full max-w-6xl grid grid-cols-1 lg:grid-cols-3 gap-8">
-        <motion.div variants={cardVariants} className="col-span-2 rounded-[2rem] border border-slate-200 bg-white p-8 shadow-sm shadow-slate-200">
+      <div className="mx-auto grid w-full max-w-6xl grid-cols-1 gap-5 lg:grid-cols-3 lg:gap-6">
+        <motion.div variants={cardVariants} className="rounded-3xl border border-white/10 bg-white/[.035] p-5 sm:p-7 lg:col-span-2">
+        {submitError && (
+          <div role="alert" className="mb-5 rounded-2xl border border-rose-400/20 bg-rose-500/[.07] px-4 py-3 text-sm text-rose-100">
+            <p>{submitError}</p>
+            <p className="mt-1 text-xs text-rose-200/70">Your answers are still here. You can retry submitting.</p>
+          </div>
+        )}
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <p className="text-sm uppercase tracking-[0.2em] text-slate-500">Timed MCQ Test</p>
-            <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">{session.jobTitle || 'Role-based assessment'}</h2>
-            <p className="mt-2 text-sm text-slate-600">Question <span className="font-medium">{currentIndex + 1}</span> of <span className="font-medium">{total}</span> — answer quickly and accurately.</p>
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-indigo-300">Timed MCQ test</p>
+            <h1 className="mt-2 text-2xl font-semibold tracking-tight text-white sm:text-3xl">{session.jobTitle || 'Role-based assessment'}</h1>
+            <p className="mt-2 text-sm text-slate-400">Question <span className="font-medium text-slate-200">{currentIndex + 1}</span> of <span className="font-medium text-slate-200">{total}</span> — choose the best answer.</p>
           </div>
-          <div className="space-y-3 text-right">
-            <div className="rounded-3xl bg-slate-100 px-4 py-2 text-xs uppercase tracking-[0.18em] text-slate-600">{progressPercent}% complete</div>
-            <div className="rounded-3xl bg-gradient-to-r from-sky-500 to-emerald-400 px-4 py-2 text-sm font-semibold text-white">{formatTime(secondsRemaining)}</div>
-            <div className="mt-2 w-40">
-              <div className="h-2 w-full rounded-full bg-slate-100 overflow-hidden">
-                <div style={{ width: `${Math.max(0, Math.min(100, Math.round((secondsRemaining / (session.timerSeconds ?? 900)) * 100)))}%` }} className="h-full bg-sky-600" />
+          <div className="flex items-center gap-3 sm:flex-col sm:items-end">
+            <div className="rounded-full border border-indigo-400/20 bg-indigo-500/10 px-3 py-1.5 text-xs font-medium text-indigo-200">{progressPercent}% complete</div>
+            <div role="timer" aria-label={`${formatTime(secondsRemaining)} remaining`} aria-live="off" className="rounded-xl bg-gradient-to-r from-indigo-500 to-cyan-500 px-4 py-2 text-sm font-semibold text-white">{formatTime(secondsRemaining)}</div>
+            <div className="hidden w-40 sm:block">
+              <div className="h-2 w-full overflow-hidden rounded-full bg-white/10">
+                <div style={{ width: `${Math.max(0, Math.min(100, Math.round((secondsRemaining / (session.timerSeconds ?? 900)) * 100)))}%` }} className="h-full bg-gradient-to-r from-indigo-400 to-cyan-400" />
               </div>
             </div>
           </div>
         </div>
 
-        <div className="mt-6 overflow-hidden rounded-[1.75rem] border border-slate-200 bg-slate-50 p-8 shadow-inner shadow-slate-200/50">
+        <div className="mt-6 overflow-hidden rounded-3xl border border-indigo-400/15 bg-indigo-500/[.06] p-5 sm:p-7">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <span className="rounded-full bg-slate-100 px-4 py-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-600">MCQ</span>
-            <span className="text-sm text-slate-500">Question ID: {question.id}</span>
+            <span className="rounded-full border border-indigo-400/20 bg-indigo-500/10 px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.12em] text-indigo-200">MCQ</span>
+            <span className="text-xs text-slate-500">Question {currentIndex + 1}</span>
           </div>
-          <h3 className="text-2xl font-semibold text-slate-900">{question.question}</h3>
-          <p className="mt-4 text-sm text-slate-600">Choose the single best answer for this role-based question.</p>
+          <h2 className="text-xl font-semibold leading-relaxed text-white sm:text-2xl">{question.question}</h2>
+          <p className="mt-4 text-sm text-slate-400">Choose the single best answer for this role-based question.</p>
         </div>
 
-        <motion.div variants={cardVariants} className="mt-6 rounded-[1.75rem] border border-slate-200 bg-white p-6 shadow-sm shadow-slate-200 transition-all duration-200 hover:-translate-y-0.5">
+        <motion.div variants={cardVariants} className="mt-5 rounded-3xl border border-white/10 bg-[#0c0b20]/80 p-4 sm:p-6">
           <div className="space-y-4">
             {(question.choices || []).map((choice, index) => {
               const selected = selectedAnswer.selectedIndex === index;
@@ -231,10 +248,11 @@ export default function InterviewPage() {
                   type="button"
                   disabled={isDisabled}
                   onClick={() => updateSelection(currentIndex, index, choice)}
-                  className={`w-full rounded-3xl border px-5 py-4 text-left text-sm font-medium transition-all duration-200 ${selected ? 'border-sky-600 bg-sky-100 text-slate-900 shadow-sm' : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-300 hover:bg-slate-100'} ${isDisabled ? 'opacity-60 cursor-not-allowed' : ''}`}
+                  aria-pressed={selected}
+                  className={`w-full rounded-2xl border px-4 py-4 text-left text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${selected ? 'border-indigo-400/50 bg-indigo-500/15 text-white' : 'border-white/10 bg-white/[.025] text-slate-300 hover:border-indigo-400/30 hover:bg-indigo-500/[.06]'} ${isDisabled ? 'cursor-not-allowed opacity-60' : ''}`}
                 >
                   <div className="flex items-center gap-3">
-                    <span className={`inline-flex h-8 w-8 items-center justify-center rounded-full border text-sm ${selected ? 'border-sky-600 bg-sky-600 text-white' : 'border-slate-300 bg-white text-slate-700'}`}>
+                    <span className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border text-sm ${selected ? 'border-indigo-300 bg-indigo-500 text-white' : 'border-white/15 bg-white/[.04] text-slate-300'}`}>
                       {String.fromCharCode(65 + index)}
                     </span>
                     <span>{choice}</span>
@@ -245,34 +263,34 @@ export default function InterviewPage() {
           </div>
 
           <div className="mt-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="rounded-3xl bg-slate-100 px-4 py-3 text-sm text-slate-700">Answered {answeredCount} of {total} questions.</div>
+            <div className="rounded-xl border border-white/8 bg-white/[.03] px-4 py-3 text-sm text-slate-300" aria-live="polite">Answered {answeredCount} of {total} questions.</div>
             <div className="flex flex-wrap gap-3">
-              <button onClick={goPrev} disabled={currentIndex === 0 || submitting || secondsRemaining === 0} className="rounded-2xl bg-slate-100 px-4 py-3 text-sm font-semibold text-slate-900 transition-all duration-200 hover:bg-slate-200 disabled:opacity-50">
+              <button type="button" onClick={goPrev} disabled={currentIndex === 0 || submitting || secondsRemaining === 0} className="rounded-xl border border-white/10 px-4 py-3 text-sm font-semibold text-slate-200 transition-colors hover:bg-white/[.05] disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400">
                 Previous
               </button>
-              <button onClick={goNext} disabled={currentIndex === total - 1 || submitting || secondsRemaining === 0} className="rounded-2xl bg-slate-100 px-4 py-3 text-sm font-semibold text-slate-900 transition-all duration-200 hover:bg-slate-200 disabled:opacity-50">
+              <button type="button" onClick={goNext} disabled={currentIndex === total - 1 || submitting || secondsRemaining === 0} className="rounded-xl border border-white/10 px-4 py-3 text-sm font-semibold text-slate-200 transition-colors hover:bg-white/[.05] disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400">
                 Next
               </button>
             </div>
           </div>
 
           <div className="mt-6 flex justify-between flex-col gap-3 sm:flex-row sm:items-center">
-            <div className="text-sm text-slate-500">You will be automatically submitted when the timer hits zero.</div>
-            <button onClick={handleSubmit} disabled={submitting || secondsRemaining === 0} className="rounded-2xl bg-emerald-500 px-6 py-3 text-sm font-semibold text-slate-950 transition-all duration-200 hover:bg-emerald-400 disabled:opacity-60 disabled:cursor-not-allowed">
-              {submitting || secondsRemaining === 0 ? 'Submitting...' : 'Submit Answers'}
+            <div className="text-sm leading-5 text-slate-500">Your answers are automatically submitted when the timer ends.</div>
+            <button type="button" onClick={handleSubmit} disabled={submitting || (secondsRemaining === 0 && !submitError)} className="btn-primary rounded-xl px-5 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300">
+              {submitting ? 'Submitting...' : submitError ? 'Retry submission' : secondsRemaining === 0 ? 'Submitting...' : 'Submit Answers'}
             </button>
           </div>
         </motion.div>
         </motion.div>
 
         {/* Right column: charts and status */}
-        <motion.aside variants={cardVariants} className="col-span-1 rounded-[2rem] border border-slate-200 bg-white p-6 shadow-sm shadow-slate-200">
+        <motion.aside variants={cardVariants} className="rounded-3xl border border-white/10 bg-white/[.035] p-5 sm:p-6">
           <div className="space-y-6">
-            <div className="rounded-xl border border-slate-100 bg-slate-50 p-4">
+            <div className="rounded-2xl border border-white/8 bg-black/10 p-4">
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="text-xs text-slate-500">Answered</p>
-                  <p className="text-lg font-semibold text-slate-900">{answeredCount} / {total}</p>
+                  <p className="text-xs text-slate-400">Answered</p>
+                  <p className="text-lg font-semibold text-white">{answeredCount} / {total}</p>
                 </div>
                 <div className="relative h-24 w-24">
                   <ResponsiveContainer width="100%" height="100%">
@@ -286,28 +304,28 @@ export default function InterviewPage() {
                         dataKey="value"
                       >
                         <Cell key="answered" fill="#0ea5e9" />
-                        <Cell key="remaining" fill="#e2e8f0" />
+                        <Cell key="remaining" fill="#252342" />
                       </Pie>
                     </PieChart>
                   </ResponsiveContainer>
-                  <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-sm font-semibold text-slate-900">{answeredPercent}%</div>
+                  <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-sm font-semibold text-white">{answeredPercent}%</div>
                 </div>
               </div>
               <div className="mt-3 text-xs text-slate-500">Answered progress</div>
             </div>
 
-            <div className="rounded-xl border border-slate-100 bg-slate-50 p-4">
-              <p className="text-xs text-slate-500">Recent performance</p>
-              <p className="text-lg font-semibold text-slate-900">Score trend</p>
+            <div className="rounded-2xl border border-white/8 bg-black/10 p-4">
+              <p className="text-xs text-slate-400">Recent performance</p>
+              <p className="text-lg font-semibold text-white">Score trend</p>
               <div className="mt-3 h-36">
                 {sparkData.length ? (
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={sparkData} margin={{ top: 6, right: 6, left: -10, bottom: 6 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
-                      <XAxis dataKey="date" tick={{ fill: '#64748b', fontSize: 11 }} axisLine={false} tickLine={false} />
-                      <YAxis tick={{ fill: '#64748b', fontSize: 11 }} axisLine={false} tickLine={false} />
-                      <Tooltip formatter={(v) => `${v} / 10`} />
-                      <Bar dataKey="score" fill="#0ea5e9" radius={[8, 8, 0, 0]} />
+                      <CartesianGrid strokeDasharray="3 3" stroke="#252342" vertical={false} />
+                      <XAxis dataKey="date" tick={{ fill: '#94a3b8', fontSize: 11 }} axisLine={false} tickLine={false} />
+                      <YAxis tick={{ fill: '#94a3b8', fontSize: 11 }} axisLine={false} tickLine={false} />
+                      <Tooltip contentStyle={{ background: '#100e27', border: '1px solid rgba(255,255,255,.1)', borderRadius: 12, color: '#fff' }} formatter={(v) => `${v} / 10`} />
+                      <Bar dataKey="score" fill="#818cf8" radius={[8, 8, 0, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
                 ) : (
@@ -316,8 +334,8 @@ export default function InterviewPage() {
               </div>
             </div>
 
-            <div className="rounded-xl border border-slate-100 bg-slate-50 p-4 text-sm text-slate-600">
-              <div className="font-medium text-slate-900">Tips</div>
+            <div className="rounded-2xl border border-white/8 bg-black/10 p-4 text-sm text-slate-400">
+              <div className="font-medium text-white">Tips</div>
               <ul className="mt-2 space-y-1">
                 <li>Read each question carefully before selecting.</li>
                 <li>Use the timer bar to pace yourself.</li>

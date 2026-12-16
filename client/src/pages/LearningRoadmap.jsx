@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { useAuth } from '../context/AuthContext.jsx';
 import WorkspaceShell from '../components/WorkspaceShell.jsx';
+import ConfirmationDialog from '../components/ConfirmationDialog.jsx';
 
 const difficultyStyles = {
   easy: 'border-emerald-500/25 bg-emerald-500/10 text-emerald-300',
@@ -22,6 +23,7 @@ export default function LearningRoadmap() {
   const [regenerating, setRegenerating] = useState(false);
   const [updatingTaskId, setUpdatingTaskId] = useState('');
   const [error, setError] = useState('');
+  const [confirmRegenerate, setConfirmRegenerate] = useState(false);
 
   const loadRoadmap = useCallback(async () => {
     setLoading(true);
@@ -51,7 +53,15 @@ export default function LearningRoadmap() {
   const topics = useMemo(() => roadmap?.weakTopics || [], [roadmap]);
 
   const regenerate = async () => {
-    if (completedCount > 0 && !window.confirm('Regenerate this plan? Your current task progress may be replaced.')) return;
+    if (completedCount > 0) {
+      setConfirmRegenerate(true);
+      return;
+    }
+    await performRegenerate();
+  };
+
+  const performRegenerate = async () => {
+    setConfirmRegenerate(false);
     setRegenerating(true);
     setError('');
     try {
@@ -270,6 +280,15 @@ export default function LearningRoadmap() {
         )}
       </main>
     </div>
+    <ConfirmationDialog
+      isOpen={confirmRegenerate}
+      title="Regenerate your roadmap?"
+      description="Your current learning tasks and completion progress may be replaced with a new plan."
+      confirmLabel="Regenerate plan"
+      onCancel={() => setConfirmRegenerate(false)}
+      onConfirm={performRegenerate}
+      danger
+    />
     </WorkspaceShell>
   );
 }

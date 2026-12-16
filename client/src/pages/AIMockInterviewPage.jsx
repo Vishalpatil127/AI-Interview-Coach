@@ -6,6 +6,7 @@ import { useToast } from '../context/ToastContext.jsx';
 import AIInterviewerAvatar from '../components/AIInterviewerAvatar.jsx';
 import { InterviewSkeleton } from '../components/Skeleton.jsx';
 import useSpeechToText from '../hooks/useSpeechToText.js';
+import ConfirmationDialog from '../components/ConfirmationDialog.jsx';
 
 function formatTime(seconds) {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
@@ -85,6 +86,7 @@ export default function AIMockInterviewPage() {
   const [submitting, setSubmitting] = useState(false);
   const [completed, setCompleted] = useState(false);
   const [autoSubmitPending, setAutoSubmitPending] = useState(false);
+  const [confirmEnd, setConfirmEnd] = useState(false);
   const voiceBaseRef = useRef('');
   const submitLockRef = useRef(false);
   const finishInterviewRef = useRef(() => {});
@@ -367,9 +369,7 @@ export default function AIMockInterviewPage() {
             </div>
             <button
               type="button"
-              onClick={() => {
-                if (window.confirm('End the interview now and submit the answers collected so far?')) void finishInterview();
-              }}
+              onClick={() => setConfirmEnd(true)}
               disabled={!interviewStarted || submitting}
               className="rounded-xl border border-white/10 px-3 py-2 text-xs font-medium text-slate-300 transition hover:border-rose-400/30 hover:text-rose-200 disabled:opacity-40 sm:px-4"
             >
@@ -665,6 +665,18 @@ export default function AIMockInterviewPage() {
           </div>
         </aside>
       </main>
+      <ConfirmationDialog
+        isOpen={confirmEnd}
+        title="End interview now?"
+        description="Your answers so far will be submitted for evaluation, even if some questions are unanswered."
+        confirmLabel="End and submit"
+        onCancel={() => setConfirmEnd(false)}
+        onConfirm={() => {
+          setConfirmEnd(false);
+          void finishInterview();
+        }}
+        danger
+      />
     </div>
   );
 }

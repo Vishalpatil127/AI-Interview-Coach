@@ -4,9 +4,10 @@ import { useAuth } from '../context/AuthContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
 import { ProfileSkeleton } from '../components/Skeleton.jsx';
 import WorkspaceShell from '../components/WorkspaceShell.jsx';
+import ConfirmationDialog from '../components/ConfirmationDialog.jsx';
 
 export default function Profile() {
-  const { token, user, login, logout } = useAuth();
+  const { token, user, login } = useAuth();
   const toast = useToast();
   const [profile, setProfile] = useState({ name: '', email: '', headline: '', location: '', bio: '', phone: '' });
   const [originalProfile, setOriginalProfile] = useState({ name: '', email: '', headline: '', location: '', bio: '', phone: '' });
@@ -15,6 +16,7 @@ export default function Profile() {
   const [focused, setFocused] = useState('');
   const [loadError, setLoadError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
+  const [confirmReset, setConfirmReset] = useState(false);
   const hasChanges = JSON.stringify(profile) !== JSON.stringify(originalProfile);
 
   useEffect(() => {
@@ -87,24 +89,8 @@ export default function Profile() {
       <div className="orb orb-1" style={{ opacity: 0.12 }} />
       <div className="orb orb-2" style={{ opacity: 0.10 }} />
 
-      {/* navbar */}
-      <motion.header initial={{ opacity: 0, y: -16 }} animate={{ opacity: 1, y: 0 }}
-        className="sticky top-0 z-30 border-b border-white/6"
-        style={{ background: 'rgba(7,6,20,0.85)', backdropFilter: 'blur(20px)' }}>
-        <div className="mx-auto flex max-w-3xl items-center justify-between px-6 py-4">
-          <div className="hidden items-center gap-3 sm:flex lg:hidden">
-            <div className="h-8 w-8 rounded-xl bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center text-white font-bold text-xs">AI</div>
-            <span className="font-semibold text-white tracking-tight hidden sm:block">Interview Coach</span>
-          </div>
-          <div className="flex items-center gap-3">
-            <a href="/dashboard" className="rounded-2xl border border-white/10 px-4 py-2 text-sm text-slate-400 hover:text-white transition-all">← Dashboard</a>
-            <button onClick={logout} className="rounded-2xl border border-white/10 px-4 py-2 text-sm text-slate-400 hover:text-white transition-all">Sign out</button>
-          </div>
-        </div>
-      </motion.header>
-
       <motion.main initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4 }}
-        className="mx-auto max-w-3xl px-6 py-10">
+        className="mx-auto max-w-3xl px-4 py-8 sm:px-6 sm:py-10">
 
         {/* avatar + name */}
         <div className="flex items-center gap-5 mb-8">
@@ -172,9 +158,7 @@ export default function Profile() {
             </div>
 
             <div className="flex items-center justify-end gap-3 pt-2">
-              <button type="button" disabled={!hasChanges || saving} onClick={() => {
-                if (window.confirm('Discard your unsaved profile changes?')) setProfile(originalProfile);
-              }}
+              <button type="button" disabled={!hasChanges || saving} onClick={() => setConfirmReset(true)}
                 className="rounded-2xl border border-white/10 px-5 py-3 text-sm text-slate-400 hover:text-white hover:border-white/20 transition-all disabled:cursor-not-allowed disabled:opacity-40">
                 Reset
               </button>
@@ -188,6 +172,18 @@ export default function Profile() {
           </form>
         </div>}
       </motion.main>
+      <ConfirmationDialog
+        isOpen={confirmReset}
+        title="Discard profile changes?"
+        description="Your unsaved edits will be replaced with the last saved profile details."
+        confirmLabel="Discard changes"
+        onCancel={() => setConfirmReset(false)}
+        onConfirm={() => {
+          setProfile(originalProfile);
+          setConfirmReset(false);
+        }}
+        danger
+      />
     </div>
     </WorkspaceShell>
   );

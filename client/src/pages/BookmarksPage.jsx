@@ -1,6 +1,8 @@
 import { Link } from 'react-router-dom';
 import WorkspaceShell from '../components/WorkspaceShell.jsx';
+import ConfirmationDialog from '../components/ConfirmationDialog.jsx';
 import { useBookmarks } from '../hooks/useBookmarks.js';
+import { useState } from 'react';
 
 function formatSavedAt(value) {
   const date = new Date(value);
@@ -11,13 +13,12 @@ function formatSavedAt(value) {
 
 export default function BookmarksPage() {
   const { bookmarks, remove, clearAll, storageError } = useBookmarks();
+  const [confirmation, setConfirmation] = useState(null);
 
-  const handleRemove = (bookmark) => {
-    if (window.confirm('Remove this question from your saved questions?')) remove(bookmark.id);
-  };
-
-  const handleClearAll = () => {
-    if (window.confirm(`Remove all ${bookmarks.length} saved questions? This cannot be undone.`)) clearAll();
+  const confirmAction = () => {
+    if (confirmation?.type === 'remove') remove(confirmation.bookmark.id);
+    if (confirmation?.type === 'clear') clearAll();
+    setConfirmation(null);
   };
 
   return (
@@ -32,7 +33,7 @@ export default function BookmarksPage() {
           {bookmarks.length > 0 && (
             <button
               type="button"
-              onClick={handleClearAll}
+              onClick={() => setConfirmation({ type: 'clear' })}
               className="self-start rounded-xl border border-rose-400/20 px-4 py-2.5 text-sm font-medium text-rose-200 transition hover:bg-rose-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 sm:self-auto"
             >
               Clear all
@@ -67,7 +68,7 @@ export default function BookmarksPage() {
                   </Link>
                   <button
                     type="button"
-                    onClick={() => handleRemove(bookmark)}
+                    onClick={() => setConfirmation({ type: 'remove', bookmark })}
                     aria-label={`Remove saved question: ${bookmark.question}`}
                     className="rounded-xl border border-white/10 px-4 py-2.5 text-sm text-slate-300 transition hover:border-rose-400/30 hover:text-rose-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
                   >
@@ -90,6 +91,17 @@ export default function BookmarksPage() {
           </section>
         )}
       </main>
+      <ConfirmationDialog
+        isOpen={Boolean(confirmation)}
+        title={confirmation?.type === 'clear' ? 'Clear all saved questions?' : 'Remove saved question?'}
+        description={confirmation?.type === 'clear'
+          ? `This will permanently remove all ${bookmarks.length} saved questions.`
+          : 'This question will be removed from your saved questions.'}
+        confirmLabel={confirmation?.type === 'clear' ? 'Clear all' : 'Remove question'}
+        onCancel={() => setConfirmation(null)}
+        onConfirm={confirmAction}
+        danger
+      />
     </WorkspaceShell>
   );
 }

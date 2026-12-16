@@ -7,6 +7,7 @@ import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxi
 import confetti from 'canvas-confetti';
 import { ResultsSkeleton } from '../components/Skeleton.jsx';
 import WorkspaceShell from '../components/WorkspaceShell.jsx';
+import ConfirmationDialog from '../components/ConfirmationDialog.jsx';
 import { useBookmarks } from '../hooks/useBookmarks.js';
 
 const CATEGORY_LABELS = {
@@ -101,6 +102,7 @@ export default function ResultsPage() {
   const [priorAverage, setPriorAverage] = useState(null);
   const [priorSessionCount, setPriorSessionCount] = useState(0);
   const [comparisonError, setComparisonError] = useState('');
+  const [pendingBookmarkRemoval, setPendingBookmarkRemoval] = useState(null);
 
   /* load session */
   useEffect(() => {
@@ -193,7 +195,10 @@ export default function ResultsPage() {
   const handleQuestionBookmark = (questionId, question, type) => {
     if (questionId == null) return;
     const saved = isBookmarked(sessionId, questionId);
-    if (saved && !window.confirm('Remove this question from your saved questions?')) return;
+    if (saved) {
+      setPendingBookmarkRemoval({ questionId, question, type });
+      return;
+    }
     toggleBookmark({
       sessionId,
       questionId: String(questionId),
@@ -201,6 +206,18 @@ export default function ResultsPage() {
       type: type || 'question',
       jobTitle: session?.jobTitle || 'Interview',
     });
+  };
+
+  const confirmBookmarkRemoval = () => {
+    if (!pendingBookmarkRemoval) return;
+    toggleBookmark({
+      sessionId,
+      questionId: String(pendingBookmarkRemoval.questionId),
+      question: pendingBookmarkRemoval.question || 'Question text not available',
+      type: pendingBookmarkRemoval.type || 'question',
+      jobTitle: session?.jobTitle || 'Interview',
+    });
+    setPendingBookmarkRemoval(null);
   };
 
   /* PDF */
@@ -306,7 +323,7 @@ export default function ResultsPage() {
                 <span>{session.experienceLevel || 'Unspecified level'}</span>
               </div>
               <div className="flex flex-wrap items-center gap-3 pt-1">
-                <StatusBadge score={overallScore ?? 0} />
+                <StatusBadge score={overallScore} />
               </div>
             </div>
 
@@ -340,10 +357,6 @@ export default function ResultsPage() {
             <button onClick={handleDownloadPDF} disabled={savingPdf || !evaluation}
               className="flex items-center gap-2 rounded-2xl border border-white/10 px-5 py-3 text-sm font-semibold text-slate-300 hover:text-white hover:border-white/20 transition-all disabled:opacity-50">
               {savingPdf ? 'Preparing...' : '⬇ Download PDF'}
-            </button>
-            <button onClick={() => navigate('/dashboard')}
-              className="rounded-2xl border border-white/10 px-5 py-3 text-sm text-slate-400 hover:text-white hover:border-white/20 transition-all">
-              ← Dashboard
             </button>
           </div>
         </motion.div>
@@ -569,7 +582,7 @@ export default function ResultsPage() {
                     onClick={() => handleQuestionBookmark(bookmarkQuestionId, question.question, question.type)}
                     className="rounded-2xl border border-indigo-400/20 bg-indigo-500/[.06] px-4 py-2 text-xs font-medium text-indigo-200 hover:bg-indigo-500/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
                   >
-                    {isBookmarked(sessionId, item.questionId) ? '★ Saved' : '☆ Save'}
+                    {isBookmarked(sessionId, bookmarkQuestionId) ? '★ Saved' : '☆ Save'}
                   </button>
                   <button type="button" aria-expanded={isOpen} aria-controls={`question-details-${index}`} onClick={() => setOpenIndex(isOpen ? null : index)}
                     className="rounded-2xl border border-white/10 px-4 py-2 text-xs font-medium text-slate-400 hover:text-white hover:border-white/20 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400">
@@ -692,6 +705,15 @@ export default function ResultsPage() {
         </div>
       </main>
     </div>
+    <ConfirmationDialog
+      isOpen={Boolean(pendingBookmarkRemoval)}
+      title="Remove saved question?"
+      description="This question will be removed from your saved questions."
+      confirmLabel="Remove question"
+      onCancel={() => setPendingBookmarkRemoval(null)}
+      onConfirm={confirmBookmarkRemoval}
+      danger
+    />
     </WorkspaceShell>
   );
 }

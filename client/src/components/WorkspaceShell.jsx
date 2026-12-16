@@ -2,10 +2,10 @@ import { NavLink } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
 
 const navigation = [
-  { to: '/dashboard', label: 'Dashboard', icon: '⌂', end: true },
-  { to: '/learning-roadmap', label: 'Learning roadmap', icon: '▤' },
-  { to: '/bookmarks', label: 'Saved questions', icon: '☆' },
-  { to: '/profile', label: 'Profile', icon: '◉' },
+  { to: '/dashboard', label: 'Dashboard', mobileLabel: 'Home', icon: '⌂', end: true },
+  { to: '/learning-roadmap', label: 'Learning roadmap', mobileLabel: 'Learn', icon: '▤' },
+  { to: '/bookmarks', label: 'Saved questions', mobileLabel: 'Saved', icon: '☆' },
+  { to: '/profile', label: 'Profile', mobileLabel: 'Profile', icon: '◉' },
 ];
 
 function NavigationLink({ item, mobile = false }) {
@@ -22,7 +22,7 @@ function NavigationLink({ item, mobile = false }) {
       }`}
     >
       <span aria-hidden="true" className={mobile ? 'text-lg leading-none' : 'w-5 text-center text-base'}>{item.icon}</span>
-      <span className={mobile ? 'truncate' : ''}>{item.label}</span>
+      <span className={mobile ? 'truncate' : ''}>{mobile ? item.mobileLabel : item.label}</span>
     </NavLink>
   );
 }
@@ -69,6 +69,14 @@ export default function WorkspaceShell({ children }) {
 
       <nav aria-label="Main navigation" className="fixed inset-x-0 bottom-0 z-40 flex border-t border-white/10 bg-[#09081b]/95 px-2 pb-[env(safe-area-inset-bottom)] pt-2 backdrop-blur-xl lg:hidden">
         {navigation.map((item) => <NavigationLink key={item.to} item={item} mobile />)}
+        <button
+          type="button"
+          onClick={logout}
+          className="flex min-w-0 flex-1 flex-col items-center gap-1 rounded-xl px-2 py-2 text-[11px] text-slate-400 transition-colors hover:bg-white/[.04] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+        >
+          <span aria-hidden="true" className="text-lg leading-none">↪</span>
+          <span className="truncate">Sign out</span>
+        </button>
       </nav>
     </div>
   );

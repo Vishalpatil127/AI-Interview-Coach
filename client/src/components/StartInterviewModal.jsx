@@ -145,8 +145,8 @@ function StartInterviewModal({ isOpen, onClose }) {
             <div role="group" aria-label="Interview mode" className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
               {MODES.map((m) => (
                 <button key={m.id} type="button" aria-pressed={mode === m.id} onClick={() => setMode(m.id)}
-                  className={`rounded-2xl border-2 p-4 text-left transition-all duration-200 ${mode === m.id ? m.color : 'border-white/8 hover:border-white/15'}`}>
-                  <div className="text-2xl mb-2">{m.icon}</div>
+                  className={`rounded-2xl border-2 p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${mode === m.id ? m.color : 'border-white/8 hover:border-white/15'}`}>
+                  <div aria-hidden="true" className="mb-2 text-2xl">{m.icon}</div>
                   <p className="text-sm font-semibold text-white">{m.label}</p>
                   <p className="text-xs text-slate-400 mt-1 leading-relaxed">{m.desc}</p>
                   {mode === m.id && (
@@ -184,30 +184,32 @@ function StartInterviewModal({ isOpen, onClose }) {
 
               {/* Experience level */}
               <div>
-                <label className="block text-xs font-medium text-slate-400 uppercase tracking-wider mb-2">Experience Level</label>
-                <div role="group" aria-label="Experience level" className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                <fieldset>
+                  <legend className="mb-2 text-xs font-medium uppercase tracking-wider text-slate-400">Experience level</legend>
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                   {levels.map((lvl) => (
                     <button key={lvl} type="button" aria-pressed={experienceLevel === lvl} onClick={() => setExperienceLevel(lvl)}
-                      className={`rounded-2xl border py-2.5 text-sm font-medium transition-all ${experienceLevel === lvl ? 'border-indigo-500 bg-indigo-500/20 text-indigo-300' : 'border-white/10 text-slate-400 hover:border-white/20 hover:text-white'}`}>
+                      className={`rounded-2xl border py-2.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${experienceLevel === lvl ? 'border-indigo-500 bg-indigo-500/20 text-indigo-300' : 'border-white/10 text-slate-400 hover:border-white/20 hover:text-white'}`}>
                       {lvl}
                     </button>
                   ))}
-                </div>
+                  </div>
+                </fieldset>
               </div>
 
               {/* Difficulty */}
-              <div>
-                <label className="block text-xs font-medium text-slate-400 uppercase tracking-wider mb-2">Difficulty</label>
-                <div role="group" aria-label="Difficulty" className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <fieldset>
+                <legend className="mb-2 text-xs font-medium uppercase tracking-wider text-slate-400">Difficulty</legend>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                   {DIFFICULTIES.map((d) => (
                     <button key={d.id} type="button" aria-pressed={difficulty === d.id} onClick={() => setDifficulty(d.id)}
-                      className={`rounded-2xl border-2 py-2.5 px-3 text-sm font-medium transition-all text-left ${difficulty === d.id ? d.color : 'border-white/10 text-slate-400 hover:border-white/20 hover:text-white'}`}>
+                      className={`rounded-2xl border-2 px-3 py-2.5 text-left text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${difficulty === d.id ? d.color : 'border-white/10 text-slate-400 hover:border-white/20 hover:text-white'}`}>
                       <p className="font-semibold">{d.label}</p>
                       <p className="text-xs opacity-70 mt-0.5">{d.desc}</p>
                     </button>
                   ))}
                 </div>
-              </div>
+              </fieldset>
 
               {/* Info strip */}
               <div className="flex items-center gap-4 rounded-2xl border border-white/6 px-4 py-3" style={{ background: 'rgba(99,102,241,0.06)' }}>
