@@ -5,7 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "nodemon server.js",
-    "start": "node server.js"
+    "start": "node server.js",
+    "test": "node --test",
+    "admin:promote": "node scripts/promoteAdmin.js"
   },
   "dependencies": {
     "@google/genai": "^1.0.0",

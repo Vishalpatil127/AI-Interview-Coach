@@ -23,6 +23,12 @@ const reviewSchema = new mongoose.Schema(
       required: true,
       trim: true,
     },
+    visibility: {
+      type: String,
+      enum: ['published', 'hidden', 'removed'],
+      default: 'published',
+      index: true,
+    },
   },
   {
     timestamps: true,

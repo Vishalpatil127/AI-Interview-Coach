@@ -17,10 +17,17 @@ const AIMockInterview = lazy(() => import('./pages/AIMockInterviewPage.jsx'));
 const ResultsPage = lazy(() => import('./pages/ResultsPage.jsx'));
 const LearningRoadmap = lazy(() => import('./pages/LearningRoadmap.jsx'));
 const BookmarksPage = lazy(() => import('./pages/BookmarksPage.jsx'));
+const AdminDashboard = lazy(() => import('./pages/AdminDashboard.jsx'));
 
 function ProtectedRoute({ children }) {
   const { isAuthenticated } = useAuth();
   return isAuthenticated ? children : <Navigate to="/login" replace />;
+}
+
+function AdminRoute({ children }) {
+  const { isAuthenticated, user } = useAuth();
+  if (!isAuthenticated) return <Navigate to="/login" replace />;
+  return user?.role === 'admin' ? children : <Navigate to="/dashboard" replace />;
 }
 
 function AppRoutes() {
@@ -77,6 +84,14 @@ function AppRoutes() {
             <ProtectedRoute>
               <BookmarksPage />
             </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/admin"
+          element={
+            <AdminRoute>
+              <AdminDashboard />
+            </AdminRoute>
           }
         />
         <Route

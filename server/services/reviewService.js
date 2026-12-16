@@ -11,12 +11,14 @@ export async function createReview({ userId, userName, rating, message }) {
 
 export async function getReviews({ page = 1, limit = 10 } = {}) {
   const skip  = (page - 1) * limit;
+  const filter = { $or: [{ visibility: 'published' }, { visibility: { $exists: false } }] };
   const [reviews, total] = await Promise.all([
-    Review.find().sort({ createdAt: -1 }).skip(skip).limit(limit).lean(),
-    Review.countDocuments(),
+    Review.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit)
+      .select('_id userName rating message createdAt').lean(),
+    Review.countDocuments(filter),
   ]);
   return {
-    reviews,
+    reviews: reviews.map(({ _id, userName, rating, message, createdAt }) => ({ _id, userName, rating, message, createdAt })),
     pagination: {
       page,
       limit,

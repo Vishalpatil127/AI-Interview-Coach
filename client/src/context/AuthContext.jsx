@@ -27,7 +27,7 @@ export const AuthProvider = ({ children }) => {
   const login = ({ token: authToken, user: authUser, redirect = true }) => {
     setToken(authToken);
     setUser(authUser || null);
-    if (redirect) navigate('/dashboard');
+    if (redirect) navigate(authUser?.role === 'admin' ? '/admin' : '/dashboard');
   };
 
   const logout = () => {

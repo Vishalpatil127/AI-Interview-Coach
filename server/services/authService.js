@@ -27,6 +27,8 @@ export function formatUser(user) {
     id:        user._id?.toString(),
     name:      user.name      || '',
     email:     user.email     || '',
+    role:      user.role      || 'user',
+    status:    user.status    || 'active',
     headline:  user.headline  || '',
     location:  user.location  || '',
     bio:       user.bio       || '',
@@ -34,11 +36,16 @@ export function formatUser(user) {
   };
 }
 
+function formatProfile(user) {
+  const { role, status, ...profile } = formatUser(user);
+  return profile;
+}
+
 /** Create a signed JWT for the given userId */
-export function createToken(userId) {
+export function createToken(userId, tokenVersion = 0) {
   const secret = process.env.JWT_SECRET;
   if (!secret) throw new Error('JWT_SECRET is not configured');
-  return jwt.sign({ id: userId }, secret, { expiresIn: JWT_EXPIRES_IN });
+  return jwt.sign({ id: userId, tokenVersion }, secret, { expiresIn: JWT_EXPIRES_IN });
 }
 
 /**
@@ -55,7 +62,7 @@ export async function registerUser({ name, email, password }) {
 
   const hashedPassword = await bcrypt.hash(password, 10);
   const user = await User.create({ name, email: email.toLowerCase().trim(), password: hashedPassword });
-  const token = createToken(user._id.toString());
+  const token = createToken(user._id.toString(), user.tokenVersion ?? 0);
   return { token, user: formatUser(user) };
 }
 
@@ -64,7 +71,7 @@ export async function registerUser({ name, email, password }) {
  * @throws {Error} with .status 401 if invalid
  */
 export async function loginUser({ email, password }) {
-  const user = await User.findOne({ email: email.toLowerCase().trim() });
+  const user = await User.findOne({ email: email.toLowerCase().trim() }).select('+tokenVersion');
   if (!user || !user.password) {
     const err = new Error('Invalid credentials');
     err.status = 401;
@@ -78,7 +85,13 @@ export async function loginUser({ email, password }) {
     throw err;
   }
 
-  const token = createToken(user._id.toString());
+  if ((user.status || 'active') !== 'active') {
+    const err = new Error('This account has been disabled');
+    err.status = 403;
+    throw err;
+  }
+
+  const token = createToken(user._id.toString(), user.tokenVersion ?? 0);
   return { token, user: formatUser(user) };
 }
 
@@ -103,7 +116,7 @@ export async function googleSignIn(idToken) {
     throw err;
   }
 
-  let user = await User.findOne({ email });
+  let user = await User.findOne({ email }).select('+tokenVersion');
   if (!user) {
     user = await User.create({ name, email, googleId, password: null });
   } else if (!user.googleId) {
@@ -111,7 +124,13 @@ export async function googleSignIn(idToken) {
     await user.save();
   }
 
-  const token = createToken(user._id.toString());
+  if ((user.status || 'active') !== 'active') {
+    const err = new Error('This account has been disabled');
+    err.status = 403;
+    throw err;
+  }
+
+  const token = createToken(user._id.toString(), user.tokenVersion ?? 0);
   return { token, user: formatUser(user) };
 }
 
@@ -126,7 +145,7 @@ export async function getUserProfile(userId) {
     err.status = 404;
     throw err;
   }
-  return formatUser(user);
+  return formatProfile(user);
 }
 
 /**
@@ -146,7 +165,7 @@ export async function updateUserProfile(userId, updates) {
   }
 
   await user.save();
-  return formatUser(user);
+  return formatProfile(user);
 }
 
 /**
@@ -195,7 +214,7 @@ export async function resetPassword(rawToken, newPassword) {
   const user = await User.findOne({
     resetPasswordToken:   hashedToken,
     resetPasswordExpires: { $gt: new Date() },
-  });
+  }).select('+tokenVersion');
 
   if (!user) {
     const err = new Error('This reset link is invalid or has expired. Please request a new one.');
@@ -204,6 +223,7 @@ export async function resetPassword(rawToken, newPassword) {
   }
 
   user.password             = await bcrypt.hash(newPassword, 12);
+  user.tokenVersion         = (user.tokenVersion || 0) + 1;
   user.resetPasswordToken   = null;
   user.resetPasswordExpires = null;
   await user.save();

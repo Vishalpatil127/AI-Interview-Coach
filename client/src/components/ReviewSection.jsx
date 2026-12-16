@@ -12,6 +12,8 @@ function StarRating({ value, onChange }) {
     <div className="flex items-center gap-1">
       {STARS.slice().reverse().map((star) => (
         <button key={star} type="button"
+        aria-label={`${star} star${star === 1 ? '' : 's'}`}
+        aria-pressed={value === star}
           onMouseEnter={() => setHovered(star)}
           onMouseLeave={() => setHovered(0)}
           onClick={() => onChange(star)}
@@ -32,6 +34,11 @@ export default function ReviewSection() {
   const [message, setMessage]   = useState('');
   const [loading, setLoading]   = useState(false);
   const [focused, setFocused]   = useState(false);
+  const [reportingReviewId, setReportingReviewId] = useState('');
+  const [reportReason, setReportReason] = useState('spam');
+  const [reportDetails, setReportDetails] = useState('');
+  const [sendingReport, setSendingReport] = useState(false);
+  const [reportedIds, setReportedIds] = useState([]);
 
   // Pagination state
   const [page, setPage]           = useState(1);
@@ -91,6 +98,33 @@ export default function ReviewSection() {
     }
   };
 
+  const handleReportSubmit = async (event, reviewId) => {
+    event.preventDefault();
+    setSendingReport(true);
+    try {
+      const response = await fetch('/api/reports', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: token ? `Bearer ${token}` : undefined },
+        body: JSON.stringify({
+          targetType: 'review',
+          targetId: reviewId,
+          reason: reportReason,
+          details: reportDetails.trim(),
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || data.message || 'Could not submit report');
+      setReportedIds((previous) => [...previous, reviewId]);
+      setReportingReviewId('');
+      setReportDetails('');
+      toast.success('Report submitted', 'A moderator will review this content.');
+    } catch (error) {
+      toast.error('Report failed', error.message);
+    } finally {
+      setSendingReport(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* submit form */}
@@ -100,14 +134,16 @@ export default function ReviewSection() {
 
         <form onSubmit={handleSubmit} className="space-y-5">
           <div>
-            <label className="block text-xs font-medium text-slate-400 uppercase tracking-wider mb-2">Rating</label>
-            <StarRating value={rating} onChange={setRating} />
+            <p className="mb-2 text-xs font-medium uppercase tracking-wider text-slate-400">Rating</p>
+            <div role="group" aria-label="Review rating">
+              <StarRating value={rating} onChange={setRating} />
+            </div>
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-400 uppercase tracking-wider mb-2">Your Review</label>
+            <label htmlFor="community-review-message" className="mb-2 block text-xs font-medium uppercase tracking-wider text-slate-400">Your Review</label>
             <div className={`rounded-2xl transition-all duration-200 ${focused ? 'ring-2 ring-indigo-500/30' : ''}`}>
-              <textarea value={message} onChange={(e) => setMessage(e.target.value)} rows={4}
+              <textarea id="community-review-message" value={message} onChange={(e) => setMessage(e.target.value)} rows={4}
                 onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
                 placeholder="Share your experience with Interview Coach..."
                 className="w-full rounded-2xl border border-white/10 px-4 py-3 text-sm text-white placeholder-slate-500 outline-none focus:border-indigo-500/60 transition-all resize-none"
@@ -138,7 +174,7 @@ export default function ReviewSection() {
             {reviews.map((review, i) => (
               <motion.div key={review._id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.04 }}
                 className="rounded-3xl border border-white/8 p-5" style={{ background: 'rgba(255,255,255,0.03)' }}>
-                <div className="flex items-center justify-between gap-4 mb-3">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-4">
                   <div className="flex items-center gap-3">
                     <div className="h-9 w-9 rounded-xl bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center text-white font-bold text-sm">
                       {review.userName?.[0]?.toUpperCase() || 'U'}
@@ -148,13 +184,73 @@ export default function ReviewSection() {
                       <p className="text-xs text-slate-500">{new Date(review.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</p>
                     </div>
                   </div>
-                  <div className="flex items-center gap-0.5">
+                  <div className="flex items-center gap-0.5" aria-label={`${review.rating} out of 5 stars`}>
                     {Array.from({ length: 5 }).map((_, j) => (
                       <span key={j} className={`text-sm ${j < review.rating ? 'text-amber-400' : 'text-white/15'}`}>★</span>
                     ))}
                   </div>
                 </div>
                 <p className="text-sm text-slate-300 leading-relaxed">{review.message}</p>
+                <div className="mt-4 flex justify-end">
+                  {reportedIds.includes(review._id) ? (
+                    <span className="text-xs text-emerald-300" role="status">Report submitted</span>
+                  ) : (
+                    <button
+                      type="button"
+                      aria-expanded={reportingReviewId === review._id}
+                      aria-controls={`report-review-${review._id}`}
+                      onClick={() => {
+                        setReportingReviewId((current) => current === review._id ? '' : review._id);
+                        setReportDetails('');
+                      }}
+                      className="rounded-lg px-3 py-2 text-xs text-slate-400 transition hover:bg-white/[.04] hover:text-rose-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+                    >
+                      {reportingReviewId === review._id ? 'Cancel report' : 'Report review'}
+                    </button>
+                  )}
+                </div>
+                {reportingReviewId === review._id && (
+                  <form
+                    id={`report-review-${review._id}`}
+                    onSubmit={(event) => handleReportSubmit(event, review._id)}
+                    className="mt-3 grid gap-3 rounded-2xl border border-white/8 bg-black/10 p-4 sm:grid-cols-[1fr_2fr_auto] sm:items-end"
+                  >
+                    <div>
+                      <label htmlFor={`report-reason-${review._id}`} className="mb-1.5 block text-xs font-medium text-slate-400">Reason</label>
+                      <select
+                        id={`report-reason-${review._id}`}
+                        value={reportReason}
+                        onChange={(event) => setReportReason(event.target.value)}
+                        className="w-full rounded-xl border border-white/10 bg-[#100e27] px-3 py-2.5 text-sm text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+                      >
+                        <option value="spam">Spam</option>
+                        <option value="harassment">Harassment</option>
+                        <option value="inappropriate">Inappropriate content</option>
+                        <option value="privacy">Privacy concern</option>
+                        <option value="other">Other</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label htmlFor={`report-details-${review._id}`} className="mb-1.5 block text-xs font-medium text-slate-400">Details (optional)</label>
+                      <textarea
+                        id={`report-details-${review._id}`}
+                        value={reportDetails}
+                        onChange={(event) => setReportDetails(event.target.value)}
+                        maxLength={500}
+                        rows={2}
+                        className="w-full resize-y rounded-xl border border-white/10 bg-[#100e27] px-3 py-2.5 text-sm text-white placeholder:text-slate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+                        placeholder="Add context for the moderators"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={sendingReport}
+                      className="rounded-xl bg-rose-500/15 px-4 py-2.5 text-sm font-semibold text-rose-200 transition hover:bg-rose-500/25 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+                    >
+                      {sendingReport ? 'Sending…' : 'Submit report'}
+                    </button>
+                  </form>
+                )}
               </motion.div>
             ))}
             <Pagination

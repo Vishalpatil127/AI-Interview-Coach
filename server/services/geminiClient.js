@@ -12,6 +12,7 @@
 
 import { GoogleGenAI, ApiError } from '@google/genai';
 import { childLogger } from '../utils/logger.js';
+import AIUsageEvent from '../models/AIUsageEvent.js';
 
 const log = childLogger('geminiClient');
 
@@ -51,6 +52,24 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function recordUsage({ model, context, outcome, metadata, startedAt }) {
+  const promptTokens = Number(metadata?.promptTokenCount) || 0;
+  const outputTokens = Number(metadata?.candidatesTokenCount ?? metadata?.outputTokenCount) || 0;
+  const feature = String(context).replace(/\s+Q[^\s]+$/i, '').slice(0, 100);
+  AIUsageEvent.create({
+    model,
+    feature,
+    outcome,
+    promptTokens,
+    outputTokens,
+    totalTokens: Number(metadata?.totalTokenCount) || promptTokens + outputTokens,
+    durationMs: Math.max(0, Date.now() - startedAt),
+    expiresAt: new Date(Date.now() + 180 * 24 * 60 * 60 * 1000),
+  }).catch((error) => {
+    log.warn({ err: error, feature }, 'Could not persist AI usage metrics');
+  });
+}
+
 /**
  * generateJSON
  *
@@ -76,10 +95,13 @@ export async function generateJSON({ prompt, responseSchema, validate, model, co
   let lastError;
 
   for (let attempt = 1; attempt <= MAX_RETRIES + 1; attempt++) {
+    const startedAt = Date.now();
+    let usageMetadata = null;
+    let timeoutId;
     try {
       // ── Timeout race ────────────────────────────────────────────────────
       const timeoutPromise = new Promise((_, reject) =>
-        setTimeout(() => reject(new Error(`[${context}] Request timed out after ${REQUEST_TIMEOUT_MS}ms`)), REQUEST_TIMEOUT_MS)
+        timeoutId = setTimeout(() => reject(new Error(`[${context}] Request timed out after ${REQUEST_TIMEOUT_MS}ms`)), REQUEST_TIMEOUT_MS)
       );
 
       const callPromise = genai.models.generateContent({
@@ -93,6 +115,7 @@ export async function generateJSON({ prompt, responseSchema, validate, model, co
       });
 
       const response = await Promise.race([callPromise, timeoutPromise]);
+      usageMetadata = response.usageMetadata || null;
 
       // ── Extract text from response ──────────────────────────────────────
       const rawText = typeof response.text === 'function'
@@ -122,10 +145,12 @@ export async function generateJSON({ prompt, responseSchema, validate, model, co
         throw new Error(`[${context}] Gemini response failed schema validation`);
       }
 
+      recordUsage({ model: usedModel, context, outcome: 'success', metadata: usageMetadata, startedAt });
       log.debug({ context, attempt }, 'Gemini call succeeded');
       return parsed;
 
     } catch (err) {
+      recordUsage({ model: usedModel, context, outcome: 'failure', metadata: usageMetadata, startedAt });
       lastError = err;
 
       // ── Quota / rate limit ──────────────────────────────────────────────
@@ -154,6 +179,8 @@ export async function generateJSON({ prompt, responseSchema, validate, model, co
         'Gemini call failed'
       );
       throw err;
+    } finally {
+      if (timeoutId) clearTimeout(timeoutId);
     }
   }
 

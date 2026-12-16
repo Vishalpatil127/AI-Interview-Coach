@@ -15,6 +15,8 @@ import resumeRoutes    from './routes/resumeRoutes.js';
 import interviewRoutes from './routes/interviewRoutes.js';
 import reviewRoutes    from './routes/reviewRoutes.js';
 import learningRoadmapRoutes from './routes/learningRoadmapRoutes.js';
+import adminRoutes from './routes/adminRoutes.js';
+import reportRoutes from './routes/reportRoutes.js';
 
 dotenv.config();
 
@@ -59,6 +61,13 @@ const resetLimiter = rateLimit({
   legacyHeaders:   false,
   message: { success: false, error: 'Too many password reset attempts. Wait an hour and try again.' },
 });
+const adminLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, error: 'Too many administrative requests. Try again later.' },
+});
 
 app.use(globalLimiter);
 
@@ -74,6 +83,8 @@ app.use('/api/resume',         resumeRoutes);
 app.use('/api/interviews',     interviewRoutes);
 app.use('/api/reviews',        reviewRoutes);
 app.use('/api/learning-roadmap', learningRoadmapRoutes);
+app.use('/api/admin', adminLimiter, adminRoutes);
+app.use('/api/reports', reportRoutes);
 
 app.get('/', (_req, res) => {
   res.json({ status: 'ok', message: 'AI Interview Coach API is running' });

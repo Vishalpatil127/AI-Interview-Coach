@@ -64,7 +64,7 @@ export default function Profile() {
       if (!res.ok) throw new Error(data.message || 'Failed to save profile');
       setProfile(data.user);
       setOriginalProfile(data.user);
-      login({ token, user: data.user, redirect: false });
+      login({ token, user: { ...user, ...data.user }, redirect: false });
       toast.success('Profile saved', 'Your details have been updated successfully.');
     } catch (err) {
       toast.error('Save failed', err.message);

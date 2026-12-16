@@ -6,6 +6,7 @@ const navigation = [
   { to: '/learning-roadmap', label: 'Learning roadmap', mobileLabel: 'Learn', icon: '▤' },
   { to: '/bookmarks', label: 'Saved questions', mobileLabel: 'Saved', icon: '☆' },
   { to: '/profile', label: 'Profile', mobileLabel: 'Profile', icon: '◉' },
+  { to: '/admin', label: 'Admin dashboard', mobileLabel: 'Admin', icon: '⌘', adminOnly: true },
 ];
 
 function NavigationLink({ item, mobile = false }) {
@@ -29,6 +30,7 @@ function NavigationLink({ item, mobile = false }) {
 
 export default function WorkspaceShell({ children }) {
   const { user, logout } = useAuth();
+  const visibleNavigation = navigation.filter((item) => !item.adminOnly || user?.role === 'admin');
 
   return (
     <div className="min-h-screen bg-[#070614] text-white">
@@ -40,7 +42,7 @@ export default function WorkspaceShell({ children }) {
 
         <p className="mb-3 px-3 text-[10px] font-semibold uppercase tracking-[.18em] text-slate-500">Workspace</p>
         <nav aria-label="Main navigation" className="space-y-1">
-          {navigation.map((item) => <NavigationLink key={item.to} item={item} />)}
+          {visibleNavigation.map((item) => <NavigationLink key={item.to} item={item} />)}
         </nav>
 
         <div className="mt-auto border-t border-white/[.07] pt-4">
@@ -68,7 +70,7 @@ export default function WorkspaceShell({ children }) {
       </div>
 
       <nav aria-label="Main navigation" className="fixed inset-x-0 bottom-0 z-40 flex border-t border-white/10 bg-[#09081b]/95 px-2 pb-[env(safe-area-inset-bottom)] pt-2 backdrop-blur-xl lg:hidden">
-        {navigation.map((item) => <NavigationLink key={item.to} item={item} mobile />)}
+        {visibleNavigation.map((item) => <NavigationLink key={item.to} item={item} mobile />)}
         <button
           type="button"
           onClick={logout}

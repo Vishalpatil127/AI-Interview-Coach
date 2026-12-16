@@ -13,6 +13,23 @@ const userSchema = new mongoose.Schema(
       trim: true,
       lowercase: true,
     },
+    role: {
+      type: String,
+      enum: ['user', 'admin'],
+      default: 'user',
+      index: true,
+    },
+    status: {
+      type: String,
+      enum: ['active', 'disabled'],
+      default: 'active',
+      index: true,
+    },
+    tokenVersion: {
+      type: Number,
+      default: 0,
+      select: false,
+    },
     password: {
       type: String,
       trim: true,
