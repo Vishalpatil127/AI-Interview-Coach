@@ -117,7 +117,7 @@ export const submitInterviewSession = async (req, res) => {
     const session = req.interviewSession;
 
     // Prevent re-submission of an already graded session
-    if (session.status === 'graded') {
+    if (session.status === 'graded' || session.status === 'submitted') {
       return res.status(409).json({ message: 'This session has already been submitted and graded' });
     }
 
@@ -420,7 +420,7 @@ export const submitAIMockInterview = async (req, res) => {
     const session = req.interviewSession;
 
     // Prevent re-submission
-    if (session.status === 'graded') {
+    if (session.status === 'graded' || session.status === 'submitted') {
       return res.status(409).json({ message: 'This session has already been submitted and graded' });
     }
 

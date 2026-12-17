@@ -76,9 +76,9 @@ app.use(cors());
 app.use(express.json({ limit: '2mb' }));
 
 /* ── Routes ──────────────────────────────────────────────────────────────── */
-app.use('/api/auth',           authLimiter,  authRoutes);
 app.use('/api/auth/forgot-password', resetLimiter);
 app.use('/api/auth/reset-password',  resetLimiter);
+app.use('/api/auth',           authLimiter,  authRoutes);
 app.use('/api/resume',         resumeRoutes);
 app.use('/api/interviews',     interviewRoutes);
 app.use('/api/reviews',        reviewRoutes);

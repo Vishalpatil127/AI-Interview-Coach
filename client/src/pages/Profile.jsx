@@ -29,7 +29,9 @@ export default function Profile() {
         const data = await res.json();
         if (!res.ok) throw new Error(data.message || 'Failed to load profile');
         if (mounted) {
-          const nextProfile = { name: '', email: '', headline: '', location: '', bio: '', phone: '', ...data.user };
+          const loadedUser = data.data?.user || data.user;
+          if (!loadedUser) throw new Error('Profile data was missing from the server response.');
+          const nextProfile = { name: '', email: '', headline: '', location: '', bio: '', phone: '', ...loadedUser };
           setProfile(nextProfile);
           setOriginalProfile(nextProfile);
         }
@@ -62,9 +64,11 @@ export default function Profile() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.message || 'Failed to save profile');
-      setProfile(data.user);
-      setOriginalProfile(data.user);
-      login({ token, user: { ...user, ...data.user }, redirect: false });
+      const savedUser = data.data?.user || data.user;
+      if (!savedUser) throw new Error('Updated profile data was missing from the server response.');
+      setProfile(savedUser);
+      setOriginalProfile(savedUser);
+      login({ token, user: { ...user, ...savedUser }, redirect: false });
       toast.success('Profile saved', 'Your details have been updated successfully.');
     } catch (err) {
       toast.error('Save failed', err.message);
